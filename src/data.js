@@ -1,0 +1,391 @@
+export const CHARACTERS = {
+  vale: {
+    id: "vale",
+    name: "Vale",
+    portrait: "assets/story/vale-portrait.jpg",
+    sheet: "assets/story/vale-sheet.jpg",
+    choiceArt: "assets/story/choice-vale.jpg",
+    bio: "Ordenada y rapidísima para responder chats. Empieza con mochila, una caja con pocos productos y la billetera flaca.",
+  },
+  jhonny: {
+    id: "jhonny",
+    name: "Jhonny",
+    portrait: "assets/story/jhonny-portrait.jpg",
+    sheet: "assets/story/jhonny-sheet.jpg",
+    choiceArt: "assets/story/choice-jhonny.jpg",
+    bio: "Optimista, gorra al revés y listo para cruzar toda La Paz por una buena venta. Mismo punto de partida que Vale.",
+  },
+};
+
+export const PRODUCTS = {
+  ufo: {
+    id: "ufo",
+    name: "Balón UFO LED",
+    emoji: "🛸",
+    salePrice: 60,
+    wholesaleDozen: 400,
+    unitRestock: 36,
+  },
+  espada: {
+    id: "espada",
+    name: "Espada Minecraft",
+    emoji: "⚔️",
+    salePrice: 40,
+    wholesaleDozen: 250,
+    unitRestock: 24,
+  },
+  mascara: {
+    id: "mascara",
+    name: "Máscara LED",
+    emoji: "🎭",
+    salePrice: 100,
+    wholesaleDozen: 600,
+    unitRestock: 55,
+  },
+  cubo: {
+    id: "cubo",
+    name: "Cubo Mineral",
+    emoji: "🧊",
+    salePrice: 25,
+    wholesaleDozen: 150,
+    unitRestock: 15,
+  },
+};
+
+export const MAP_NODES = {
+  casa: {
+    id: "casa",
+    name: "Tu Casa",
+    short: "Casa",
+    zone: "Sopocachi",
+    hasTeleferico: true,
+    lineColor: "#eab308",
+    lineName: "Línea Amarilla",
+    pos: [-2.6, 0.2, 2.2],
+  },
+  estacion_central: {
+    id: "estacion_central",
+    name: "Estación Central",
+    short: "Est. Central",
+    zone: "Centro",
+    hasTeleferico: true,
+    lineColor: "#ef4444",
+    lineName: "Línea Roja",
+    pos: [-2.1, 0.35, -2.5],
+  },
+  correos: {
+    id: "correos",
+    name: "Correos",
+    short: "Correos",
+    zone: "Av. Mcal. Santa Cruz",
+    hasTeleferico: false,
+    lineColor: null,
+    lineName: "Sin estación directa",
+    pos: [-0.2, 0.1, -0.3],
+  },
+  camacho: {
+    id: "camacho",
+    name: "Mercado Camacho",
+    short: "Camacho",
+    zone: "Centro",
+    hasTeleferico: true,
+    lineColor: "#38bdf8",
+    lineName: "Línea Celeste",
+    pos: [1.8, 0.15, -1.1],
+  },
+  san_miguel: {
+    id: "san_miguel",
+    name: "San Miguel",
+    short: "San Miguel",
+    zone: "Zona Sur",
+    hasTeleferico: true,
+    lineColor: "#10b981",
+    lineName: "Línea Verde",
+    pos: [3.0, -0.1, 2.7],
+  },
+};
+
+export function getRouteOptions(fromId, toId, bloqueoActive) {
+  if (fromId === toId) return [];
+  const from = MAP_NODES[fromId];
+  const to = MAP_NODES[toId];
+  const dx = from.pos[0] - to.pos[0];
+  const dz = from.pos[2] - to.pos[2];
+  const dist = Math.hypot(dx, dz);
+  const isLong = fromId === "san_miguel" || toId === "san_miguel";
+  const isShort = dist < 2.8;
+
+  const opts = [];
+
+  // 1. Teleférico
+  if (from.hasTeleferico && to.hasTeleferico) {
+    const lines = isLong ? 2 : 1;
+    const cost = lines * 3;
+    const mins = lines === 2 ? 25 : 15;
+    opts.push({
+      mode: "teleferico",
+      label: "Mi Teleférico",
+      emoji: "🚡",
+      cost,
+      mins,
+      available: true,
+      lineColor: to.lineColor || "#ef4444",
+      subtitle: lines === 2 ? "2 líneas con transbordo · Inmune a bloqueos" : "1 línea directa · Rápido y panorámico",
+    });
+  } else {
+    opts.push({
+      mode: "teleferico",
+      label: "Mi Teleférico",
+      emoji: "🚡",
+      cost: 3,
+      mins: 15,
+      available: false,
+      subtitle: "Correos no tiene estación directa (baja en Est. Central o Camacho y camina)",
+    });
+  }
+
+  // 2. Minibús
+  if (bloqueoActive) {
+    opts.push({
+      mode: "minibus",
+      label: "Minibús",
+      emoji: "🚐",
+      cost: 1.5,
+      mins: 45,
+      available: false,
+      blocked: true,
+      subtitle: "🔒 Bloqueo en el centro: «Hoy no hay pasaje, joven»",
+    });
+  } else {
+    opts.push({
+      mode: "minibus",
+      label: "Minibús",
+      emoji: "🚐",
+      cost: 1.5,
+      mins: isLong ? 40 : 25,
+      available: true,
+      subtitle: isLong ? "Llega hasta Zona Sur · Tráfico moderado" : "Barato y llega a todos los puntos",
+    });
+  }
+
+  // 3. Caminar
+  const walkMins = isLong ? 75 : isShort ? 25 : 35;
+  opts.push({
+    mode: "caminar",
+    label: "Caminar",
+    emoji: "🥾",
+    cost: 0,
+    mins: walkMins,
+    available: !isLong,
+    subtitle: isLong
+      ? "Muy lejos para ir a pie hasta Zona Sur"
+      : bloqueoActive
+        ? "Gratis · Esquivas el bloqueo a pie por el centro"
+        : "Gratis · Ideal para tramos cortos en el centro",
+  });
+
+  return opts;
+}
+
+export const DAYS = [
+  {
+    day: 1,
+    title: "Día 1 · Primeras ventas",
+    bloqueo: false,
+    story: {
+      art: "assets/story/phone-chats.jpg",
+      tag: "CAPÍTULO 1 · DÍA 1",
+      speakerName: "Tu celular",
+      speakerEmoji: "📱",
+      headline: "¡Reventó el chat de pedidos!",
+      text: "Desayunas tu api con empanada y ya están llegando mensajes de compradores en el centro. Acepta los pedidos que puedas cubrir con tu mochila y elige bien cómo moverte.",
+      note: "Meta del Capítulo 1: juntar Bs 300 o más en ventas en 3 días cuidando tus pasajes y reputación.",
+    },
+    orders: [
+      {
+        id: "d1_rosa",
+        client: "Doña Rosa",
+        emoji: "🧣",
+        archetype: "caserita",
+        archetypeLabel: "Caserita regateadora",
+        productId: "ufo",
+        qty: 1,
+        location: "camacho",
+        deadlineMin: 13 * 60, // 13:00
+        price: 60,
+        chatMsg: "¡Buen día joven! Quiero un Balón UFO LED para mi nieto. Nos vemos en el Mercado Camacho antes de la 1, ¿rebajita pues?",
+      },
+      {
+        id: "d1_kevin",
+        client: "Kevin M.",
+        emoji: "👻",
+        archetype: "fantasma",
+        archetypeLabel: "El fantasma",
+        productId: "cubo",
+        qty: 1,
+        location: "correos",
+        deadlineMin: 15 * 60 + 30, // 15:30
+        price: 25,
+        chatMsg: "¿Sigue disponible el Cubo Mineral? 👀 (si no respondes rápido desaparece)",
+        needsQuickConfirm: true,
+      },
+      {
+        id: "d1_carlos",
+        client: "Don Carlos",
+        emoji: "💵",
+        archetype: "billete200",
+        archetypeLabel: "Billete de 200",
+        productId: "espada",
+        qty: 1,
+        location: "estacion_central",
+        deadlineMin: 18 * 60, // 18:00
+        price: 40,
+        chatMsg: "Hola casero, apartame la Espada Minecraft para Estación Central antes de las 6. Solo tengo billete de 200, por si acaso.",
+      },
+    ],
+  },
+  {
+    day: 2,
+    title: "Día 2 · ¡Bloqueo en el centro!",
+    bloqueo: true,
+    story: {
+      art: "assets/story/bloqueo-correos.jpg",
+      tag: "EVENTO · BLOQUEO TOTAL EN CALLES",
+      alert: true,
+      speakerName: "Doña Betty (Api y empanadas)",
+      speakerEmoji: "🫖",
+      headline: "«Hoy hay bloqueo en la Mariscal, hijito»",
+      text: "La avenida frente a Correos amaneció cerrada y los minibuses están parados. «Hoy no hay pasaje, joven», gritan los cobradores. ¡El teleférico y tus piernas son tu salvación!",
+      note: "Regla del día: Minibús bloqueado. Usa Teleférico entre estaciones y camina el último tramo hacia Correos para ganar bono «Combo paceño».",
+    },
+    orders: [
+      {
+        id: "d2_valeria",
+        client: "Valeria S.",
+        emoji: "🎧",
+        archetype: "normal",
+        archetypeLabel: "Cliente puntual",
+        productId: "ufo",
+        qty: 1,
+        location: "san_miguel",
+        deadlineMin: 13 * 60 + 30, // 13:30
+        price: 60,
+        chatMsg: "¡Hola! Necesito un Balón UFO LED en San Miguel antes de la 1:30. Con el teleférico verde llegas volando.",
+      },
+      {
+        id: "d2_lucho",
+        client: "Tío Lucho",
+        emoji: "📍",
+        archetype: "cambia_lugar",
+        archetypeLabel: "Cambia ubicación",
+        productId: "mascara",
+        qty: 1,
+        location: "camacho",
+        newLocation: "correos",
+        deadlineMin: 16 * 60 + 30, // 16:30
+        price: 100,
+        chatMsg: "Casero, quiero la Máscara LED, paga bien. Te espero en Mercado Camacho antes de las 4:30.",
+        changeMsg: "¡Uy casero! Me moví por el bloqueo: mejor nos vemos en Correos 😊, ¿sí?",
+      },
+      {
+        id: "d2_sofia",
+        client: "Sofía R.",
+        emoji: "⏰",
+        archetype: "atrasado",
+        archetypeLabel: "El atrasado",
+        productId: "ufo",
+        qty: 1,
+        location: "estacion_central",
+        deadlineMin: 18 * 60 + 30, // 18:30
+        price: 60,
+        chatMsg: "Holaa, quiero un Balón UFO LED en Estación Central antes de las 6:30. Te prometo que llego puntual...",
+      },
+    ],
+  },
+  {
+    day: 3,
+    title: "Día 3 · Cierre de semana",
+    bloqueo: false,
+    story: {
+      art: "assets/story/bloqueo-saltenas.jpg",
+      tag: "CAPÍTULO 1 · DÍA FINAL",
+      speakerName: "Don Gonza (Mayorista)",
+      speakerEmoji: "📦",
+      headline: "«¡Volvieron los minibuses y hay demanda!»",
+      text: "Se despejó el centro y los pedidos siguen entrando. Si te quedaste sin stock, pasa por la pestaña Mochila para comprarle a Don Gonza antes de aceptar los pedidos finales.",
+      note: "Último día del Capítulo 1. Completa tus entregas para cerrar con broche de oro.",
+    },
+    orders: [
+      {
+        id: "d3_mateo",
+        client: "Mateo G.",
+        emoji: "🎒",
+        archetype: "caserita",
+        archetypeLabel: "Caserito negociador",
+        productId: "ufo",
+        qty: 1,
+        location: "san_miguel",
+        deadlineMin: 14 * 60, // 14:00
+        price: 60,
+        chatMsg: "¡Buenas! Me recomendaron tus Balones UFO LED. ¿Me traes uno a San Miguel antes de las 2?",
+      },
+      {
+        id: "d3_patricia",
+        client: "Sra. Patricia",
+        emoji: "💵",
+        archetype: "billete200",
+        archetypeLabel: "Billete de 200",
+        productId: "espada",
+        qty: 1,
+        location: "correos",
+        deadlineMin: 17 * 60 + 30, // 17:30
+        price: 40,
+        chatMsg: "Joven, una Espada Minecraft para entregar en Correos antes de las 5:30. Pago con billete de 200.",
+      },
+    ],
+  },
+];
+
+export const ACHIEVEMENTS = {
+  fantasma: {
+    id: "fantasma",
+    title: "Fantasma cazado",
+    desc: "Confirmaste al del «¿sigue disponible?» antes de que desaparezca.",
+  },
+  cambio: {
+    id: "cambio",
+    title: "Cambio exacto",
+    desc: "Cobraste un billete de Bs 200 sin despeinarte.",
+  },
+  atrasado: {
+    id: "atrasado",
+    title: "Ya estoy llegando",
+    desc: "Esperaste a un cliente atrasado y aun así entregaste.",
+  },
+  regateo: {
+    id: "regateo",
+    title: "Regateo nivel caserita",
+    desc: "Cerraste una venta defendiendo el precio con carisma.",
+  },
+  combo: {
+    id: "combo",
+    title: "Combo paceño",
+    desc: "Combinaste teleférico y caminata para esquivar el bloqueo.",
+  },
+  gonza: {
+    id: "gonza",
+    title: "Cliente de Don Gonza",
+    desc: "Reabasteciste mercadería con tu mayorista de confianza.",
+  },
+};
+
+export function formatClock(totalMinutes) {
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+export function formatBs(val) {
+  const n = Number(val);
+  return Number.isInteger(n) ? `Bs ${n}` : `Bs ${n.toFixed(2).replace(".", ",")}`;
+}
