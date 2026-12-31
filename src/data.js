@@ -171,7 +171,8 @@ export function getRouteOptions(fromId, toId, bloqueoActive, weather = "soleado"
   }
 
   // 3. Caminar
-  const baseWalk = isLong ? 75 : isShort ? 25 : 35;
+  // Caminar siempre es posible: a Zona Sur es una caminata larga, pero nunca bloquea el mapa.
+  const baseWalk = isLong ? 70 : isShort ? 25 : 35;
   const walkMins = Math.round(baseWalk * (weather === "granizada" ? 2 : weather === "lluvia" ? 1.4 : 1));
   opts.push({
     baseMins: baseWalk,
@@ -181,9 +182,9 @@ export function getRouteOptions(fromId, toId, bloqueoActive, weather = "soleado"
     emoji: "🥾",
     cost: 0,
     mins: walkMins,
-    available: !isLong,
+    available: true,
     subtitle: isLong
-      ? "Muy lejos para ir a pie hasta Zona Sur"
+      ? "Caminata larga de subida o bajada a Zona Sur · Gratis"
       : bloqueoActive
         ? "Gratis · Esquivas el bloqueo a pie por el centro"
         : "Gratis · Ideal para tramos cortos en el centro",
@@ -204,7 +205,7 @@ export const DAYS = [
       speakerEmoji: "📱",
       headline: "¡Reventó el chat de pedidos!",
       text: "Desayunas tu api con empanada y ya están llegando mensajes de compradores en el centro. Acepta los pedidos que puedas cubrir con tu mochila y elige bien cómo moverte.",
-      note: "Meta del Capítulo 1: juntar Bs 300 o más en ventas en 3 días cuidando tus pasajes y reputación.",
+      note: "Meta del Capítulo 1: terminar el Día 3 con patrimonio (caja + mercadería) de Bs 540 o más y reputación de 2,0★ o más. Cada noche pagas Bs 25 de alquiler y comida. Los clientes te esperan en una ventana de hora: si llegas muy tarde, cancelan.",
     },
     orders: [
       {
@@ -391,6 +392,16 @@ export const ACHIEVEMENTS = {
     id: "granizada",
     title: "Ni la granizada me para",
     desc: "Entregaste un pedido llegando a pie durante una granizada.",
+  },
+  suiza: {
+    id: "suiza",
+    title: "Puntualidad suiza",
+    desc: "Hiciste 5 entregas dentro de la ventana acordada.",
+  },
+  salve: {
+    id: "salve",
+    title: "Me salvé",
+    desc: "Ganaste el capítulo con menos de Bs 20 de margen sobre la meta.",
   },
   gonza: {
     id: "gonza",

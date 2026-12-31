@@ -11,7 +11,6 @@ import {
 import {
   createInitialState,
   emptyDayStats,
-  cloneDayOrders,
   saveState,
   loadState,
   clearState,
@@ -21,6 +20,19 @@ import {
 import { SceneManager } from "./scene3d.js";
 import { weatherInfo, walkingTime, rollTripEvent, TRIP_EVENTS } from "./events.js";
 import { sfx } from "./audio.js";
+import {
+  RULES,
+  refreshOrders,
+  windowStatus,
+  netWorth,
+  closeDay,
+  evaluateEndOfDay,
+  finishDelivery,
+  cancelVeryLate,
+  waitUntil,
+  startDayOrders,
+} from "./rules.js";
+import { snapshot } from "./state.js";
 
 const canvas = document.getElementById("game-canvas");
 const pinsLayer = document.getElementById("map-pins-layer");
@@ -154,6 +166,9 @@ function render() {
     case "chapterEnd":
       renderChapterEnd();
       break;
+    case "lose":
+      renderLose();
+      break;
     default:
       renderTitle();
   }
@@ -165,7 +180,7 @@ function renderTitle() {
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">PROTOTIPO 0.1.1 · CAPÍTULO 1</span>
+        <span class="title-badge">VERSIÓN 0.2.0 · RETO REAL · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -311,6 +326,7 @@ function renderStory() {
 }
 
 function renderHub() {
+  announceNotes(refreshOrders(state));
   const dayDef = getCurrentDayDef();
   const isMap = state.hubTab === "map";
   if (isMap) {
@@ -332,6 +348,7 @@ function renderHub() {
       </div>
       <button class="icon-btn" id="btn-mute" title="Sonido">${sfx.muted ? "🔇" : "🔊"}</button>
       <div class="hud-weather-line" id="hud-weather">${weatherSummary()}</div>
+      <div class="hud-weather-line hud-goal" id="hud-goal">🎯 Meta: patrimonio ${formatBs(netWorth(state))} / ${formatBs(RULES.target)} · ★ ${state.reputation.toFixed(1)} (mín. ${RULES.winRep.toFixed(1)}) · Cierre ${formatClock(RULES.close)}</div>
     </div>
   `;
 
@@ -399,91 +416,122 @@ function renderHub() {
   if (state.hubTab === "bag") wireBagEvents();
 }
 
+
+function windowLabel(o) {
+  return formatClock(o.windowStart) + "–" + formatClock(o.windowEnd);
+}
+
+function announceNotes(notes) {
+  for (const n of notes || []) {
+    if (n.type === "new") {
+      sfx.chat();
+      const o = n.order;
+      showToast(
+        o.urgent ? "⚡ ¡Pedido urgente!" : "📱 Nuevo pedido",
+        o.client + " · " + MAP_NODES[o.location].short + " · " + windowLabel(o) + (o.urgent ? " · paga " + formatBs(o.price) : ""),
+        o.urgent ? "warn" : "good"
+      );
+    } else if (n.type === "expired") {
+      showToast("👻 Oferta vencida", n.order.client + " ya no espera respuesta.", "warn");
+    }
+  }
+}
+
+function statusLabel(o) {
+  return {
+    delivered: "✅ Entregado",
+    declined: "❌ Rechazaste este pedido",
+    expired: "👻 La oferta venció sin respuesta",
+    cancelled: "🚫 El cliente canceló: llegaste muy tarde (−0,5★)",
+    missed: "🚫 No lo entregaste antes del cierre (−0,4★)",
+  }[o.status] || "";
+}
+
 function renderChatsBody(dayDef, acceptedOrders, activeCount) {
   const ch = CHARACTERS[state.character];
-  const cards = state.orders
+  const visible = state.orders.filter((o) => o.status !== "scheduled");
+  const cards = visible
     .map((o) => {
       const prod = PRODUCTS[o.productId];
       const loc = MAP_NODES[o.location];
-      const haveStock = (state.inventory[o.productId] || 0) >= o.qty;
-      const isLate = state.clockMin > o.deadlineMin;
+      const reserved = state.orders.filter((x) => x.status === "accepted" && x.productId === o.productId).reduce((a, x) => a + x.qty, 0);
+      const haveStock = (state.inventory[o.productId] || 0) - reserved >= o.qty;
+      const ws = windowStatus(o, state.clockMin);
+      const left = o.expiresAt - state.clockMin;
 
       let statusArea = "";
       if (o.status === "incoming") {
         if (o.needsQuickConfirm && !o.confirmedFast) {
-          statusArea = `
-            <div class="order-actions">
-              <button class="btn btn-sky btn-sm" data-act="confirm-fast" data-id="${o.id}">⚡ Confirmar rápido («¡Sí hay!»)</button>
-              <button class="btn btn-ghost btn-sm" data-act="decline" data-id="${o.id}">Pasar</button>
-            </div>
-          `;
+          statusArea = '<div class="order-actions"><button class="btn btn-sky btn-sm" data-act="confirm-fast" data-id="' + o.id + '">⚡ Confirmar rápido («¡Sí hay!»)</button><button class="btn btn-ghost btn-sm" data-act="decline" data-id="' + o.id + '">Pasar</button></div>';
         } else {
-          statusArea = `
-            <div class="order-actions">
-              ${
-                haveStock
-                  ? `<button class="btn btn-green btn-sm" data-act="accept" data-id="${o.id}">✅ Aceptar pedido</button>`
-                  : `<button class="btn btn-primary btn-sm" data-act="go-gonza" data-id="${o.id}">📦 Comprar a Don Gonza</button>`
-              }
-              <button class="btn btn-ghost btn-sm" data-act="decline" data-id="${o.id}">Rechazar</button>
-            </div>
-          `;
+          statusArea = '<div class="order-actions">' +
+            (haveStock
+              ? '<button class="btn btn-green btn-sm" data-act="accept" data-id="' + o.id + '">✅ Aceptar pedido</button>'
+              : '<button class="btn btn-primary btn-sm" data-act="go-gonza" data-id="' + o.id + '">📦 Comprar a Don Gonza</button>') +
+            '<button class="btn btn-ghost btn-sm" data-act="decline" data-id="' + o.id + '">Rechazar</button></div>';
         }
       } else if (o.status === "accepted") {
         const atLoc = state.location === o.location;
-        statusArea = `
-          <div class="order-actions">
-            ${
-              atLoc
-                ? `<button class="btn btn-green btn-sm" data-act="deliver-now" data-id="${o.id}">🤝 Entregar aquí ahora</button>`
-                : `<button class="btn btn-primary btn-sm" data-act="go-map" data-id="${o.id}">🗺️ Ir a ${loc.short}</button>`
-            }
-          </div>
-        `;
-      } else if (o.status === "delivered") {
-        statusArea = `<div style="font-size:12px;color:#86efac;font-weight:800;">✅ Entregado con éxito</div>`;
+        statusArea = '<div class="order-actions">' +
+          (atLoc
+            ? '<button class="btn btn-green btn-sm" data-act="deliver-now" data-id="' + o.id + '">🤝 Ver al cliente aquí</button>'
+            : '<button class="btn btn-primary btn-sm" data-act="go-map" data-id="' + o.id + '">🗺️ Ir a ' + loc.short + "</button>") +
+          "</div>";
       } else {
-        statusArea = `<div style="font-size:12px;color:#94a3b8;font-weight:700;">❌ Pedido rechazado o cancelado</div>`;
+        statusArea = '<div style="font-size:12px;color:#94a3b8;font-weight:700;">' + statusLabel(o) + "</div>";
       }
 
-      return `
-        <div class="order-card ${o.status === "accepted" ? "accepted" : o.status === "delivered" || o.status === "declined" ? "done" : ""}">
-          <div class="order-top">
-            <div class="client-name">${o.emoji} ${o.client} <span style="font-size:11px;color:#94a3b8;font-weight:600;">· ${o.archetypeLabel}</span></div>
-            <div class="order-price">${formatBs(o.price)}</div>
-          </div>
-          <div class="chat-bubble">${o.locationChanged && o.changeMsg ? o.changeMsg : o.chatMsg}</div>
-          <div class="order-meta">
-            <span class="meta-chip">${prod.emoji} ${o.qty}× ${prod.name} (Stock: ${state.inventory[o.productId] || 0})</span>
-            <span class="meta-chip ${o.locationChanged ? "warn" : ""}">📍 ${loc.name}</span>
-            <span class="meta-chip ${isLate ? "danger" : "warn"}">⏰ Antes de ${formatClock(o.deadlineMin)}</span>
-          </div>
-          ${statusArea}
-        </div>
-      `;
+      const timeChip = o.status === "accepted" || o.status === "incoming"
+        ? '<span class="meta-chip ' + (ws === "late" || ws === "verylate" ? "danger" : "warn") + '">⏰ ' + windowLabel(o) + "</span>"
+        : "";
+      const expireChip = o.status === "incoming"
+        ? '<span class="meta-chip ' + (left <= 20 ? "danger" : "") + '">⌛ Vence en ' + Math.max(0, left) + " min</span>"
+        : "";
+
+      return '<div class="order-card ' + (o.status === "accepted" ? "accepted" : o.status === "incoming" ? "" : "done") + (o.urgent ? " urgent" : "") + '" data-order="' + o.id + '">' +
+        '<div class="order-top"><div class="client-name">' + o.emoji + " " + o.client + ' <span style="font-size:11px;color:#94a3b8;font-weight:600;">· ' + o.archetypeLabel + "</span></div>" +
+        '<div class="order-price">' + formatBs(o.price) + "</div></div>" +
+        (o.urgent ? '<div class="urgent-badge">⚡ URGENTE · paga mejor</div>' : "") +
+        '<div class="chat-bubble">' + (o.locationChanged && o.changeMsg ? o.changeMsg : o.chatMsg) + "</div>" +
+        '<div class="order-meta"><span class="meta-chip">' + prod.emoji + " " + o.qty + "× " + prod.name + " (Stock: " + (state.inventory[o.productId] || 0) + ")</span>" +
+        '<span class="meta-chip ' + (o.locationChanged ? "warn" : "") + '">📍 ' + loc.name + "</span>" + timeChip + expireChip + "</div>" +
+        statusArea + "</div>";
     })
     .join("");
 
-  const endDayBtn =
-    activeCount === 0
-      ? `<button class="btn btn-primary btn-block" id="btn-end-day">🌙 Terminar Día ${dayDef.day} y ver resumen</button>`
-      : acceptedOrders.length === 0
-        ? `<button class="btn btn-ghost btn-block btn-sm" id="btn-end-day">🌙 Cerrar el día temprano</button>`
-        : "";
+  const closed = state.clockMin >= RULES.close;
+  const endDayBtn = '<button class="btn ' + (acceptedOrders.length ? "btn-ghost" : "btn-primary") + ' btn-block" id="btn-end-day">🌙 ' +
+    (closed ? "Ver resumen del día" : "Cerrar el día (hasta las " + formatClock(RULES.close) + ")") + "</button>";
 
-  return `
-    <div class="phone-header">
-      <div class="phone-brand">📱 ChatCaserito · ${ch.name}</div>
-      <div style="font-size:11px;color:#94a3b8;">Estás en: <strong style="color:#fff;">${MAP_NODES[state.location].short}</strong></div>
-    </div>
-    ${
-      dayDef.bloqueo
-        ? `<div class="story-note" style="margin:0;">🚧 <strong>Bloqueo activo:</strong> Minibuses detenidos. Usa Teleférico y camina el último tramo a Correos.</div>`
-        : ""
-    }
-    ${cards}
-    ${endDayBtn}
-  `;
+  const upcoming = state.orders.filter((o) => o.status === "scheduled").length;
+  const waitBtn = (!closed && upcoming)
+    ? '<button class="btn btn-sky btn-block" id="btn-wait">⏳ Esperar el próximo mensaje (+30 min)</button>'
+    : "";
+
+  return '<div class="phone-header"><div class="phone-brand">📱 ChatCaserito · ' + ch.name + '</div><div style="font-size:11px;color:#94a3b8;">Estás en: <strong style="color:#fff;">' + MAP_NODES[state.location].short + "</strong></div></div>" +
+    (dayDef.bloqueo ? '<div class="story-note" style="margin:0;">🚧 <strong>Bloqueo activo:</strong> Minibuses detenidos. Usa Teleférico y camina el último tramo a Correos.</div>' : "") +
+    (upcoming ? '<div class="story-note" style="margin:0;">📨 Más pedidos pueden llegar durante el día. Las ofertas sin respuesta vencen.</div>' : "") +
+    cards + waitBtn + endDayBtn;
+}
+
+function maybeCloseDay() {
+  if (state.clockMin < RULES.close) return false;
+  if (state.screen === "daySummary" || state.screen === "lose" || state.screen === "chapterEnd") return false;
+  endDay();
+  return true;
+}
+
+function endDay() {
+  const res = closeDay(state);
+  state.dayResult = res;
+  state.screen = "daySummary";
+  state.activeDeliveryId = null;
+  sfx.dayEnd();
+  if (res.cancelled.length) {
+    showToast("🚫 Pedidos sin entregar", res.cancelled.length + " pedido(s) aceptado(s) se cancelaron al cierre (−0,4★ c/u).", "warn");
+  }
+  persist();
+  render();
 }
 
 function wireChatsEvents() {
@@ -497,7 +545,7 @@ function wireChatsEvents() {
       if (act === "confirm-fast") {
         sfx.chat();
         order.confirmedFast = true;
-        order.chatMsg = "¡Genial! Sí lo quiero, nos vemos en Correos antes de las 16:00 🙌";
+        order.chatMsg = "¡Genial! Sí lo quiero, nos vemos en Correos entre las 10:00 y las 10:45 🙌";
         unlockAchievement(state, "fantasma", (t, b, tone) => {
           sfx.achieve();
           showToast(t, b, tone);
@@ -505,7 +553,8 @@ function wireChatsEvents() {
         persist();
         renderHub();
       } else if (act === "accept") {
-        if ((state.inventory[order.productId] || 0) < order.qty) {
+        const reserved = state.orders.filter((x) => x.status === "accepted" && x.productId === order.productId).reduce((a, x) => a + x.qty, 0);
+        if ((state.inventory[order.productId] || 0) - reserved < order.qty) {
           showToast("Sin stock", "Compra más con Don Gonza en la pestaña Mochila.", "warn");
           return;
         }
@@ -543,13 +592,30 @@ function wireChatsEvents() {
     });
   });
 
+  const waitEl = document.getElementById("btn-wait");
+  if (waitEl) {
+    waitEl.addEventListener("click", () => {
+      sfx.click();
+      const next = state.orders.filter((o) => o.status === "scheduled").map((o) => o.appearAt).sort((a, b) => a - b)[0];
+      let target = Math.min(RULES.close, state.clockMin + 30);
+      if (next !== undefined && next > state.clockMin && next < target) target = next;
+      const notes = waitUntil(state, target);
+      announceNotes(notes);
+      persist();
+      if (!maybeCloseDay()) renderHub();
+    });
+  }
+
   const endBtn = document.getElementById("btn-end-day");
   if (endBtn) {
     endBtn.addEventListener("click", () => {
-      sfx.dayEnd();
-      state.screen = "daySummary";
-      persist();
-      render();
+      const pending = state.orders.filter((o) => o.status === "accepted").length;
+      if (pending && state.clockMin < RULES.close && endBtn.dataset.confirm !== "1") {
+        endBtn.dataset.confirm = "1";
+        endBtn.textContent = "⚠️ Tienes " + pending + " entrega(s) pendiente(s): se cancelarán. Toca otra vez para cerrar";
+        return;
+      }
+      endDay();
     });
   }
 }
@@ -1058,6 +1124,7 @@ function renderTravelEvent() {
 }
 
 function arriveAfterTravel(bumps) {
+  announceNotes(refreshOrders(state));
   // Check if there is an accepted order at this destination
   const orderHere = state.orders.find(
     (o) => o.status === "accepted" && o.location === state.location
@@ -1065,32 +1132,46 @@ function arriveAfterTravel(bumps) {
   if (orderHere) {
     sfx.cash();
     startDelivery(orderHere.id, bumps);
-  } else {
-    sfx.click();
-    state.screen = "hub";
-    state.hubTab = "map";
-    sceneMgr.enterMap(getCurrentDayDef().bloqueo);
-    persist();
-    render();
+    return;
   }
+  sfx.click();
+  state.screen = "hub";
+  state.hubTab = "map";
+  sceneMgr.enterMap(getCurrentDayDef().bloqueo);
+  persist();
+  if (!maybeCloseDay()) render();
 }
 
 // ==========================================
 // DELIVERY SCENE
 // ==========================================
 
+
 function startDelivery(orderId, travelBumps = 0) {
   state.activeDeliveryId = orderId;
-  state.deliveryArrivalMin = state.clockMin;
+  if (state.deliveryArrivalMin == null || state.deliveryFor !== orderId) {
+    state.deliveryArrivalMin = state.clockMin;
+    state.deliveryFor = orderId;
+  }
   state.lastTravelBumps = travelBumps;
   state.screen = "delivery";
   persist();
   renderDelivery();
 }
 
+function leaveDelivery() {
+  state.activeDeliveryId = null;
+  state.deliveryArrivalMin = null;
+  state.deliveryFor = null;
+  state.screen = "hub";
+  state.hubTab = "chats";
+  persist();
+  if (!maybeCloseDay()) render();
+}
+
 function renderDelivery() {
   const order = state.orders.find((o) => o.id === state.activeDeliveryId);
-  if (!order) {
+  if (!order || order.status !== "accepted") {
     state.screen = "hub";
     render();
     return;
@@ -1098,260 +1179,297 @@ function renderDelivery() {
   const prod = PRODUCTS[order.productId];
   const loc = MAP_NODES[order.location];
   const ch = CHARACTERS[state.character];
-  const onTime = state.clockMin <= order.deadlineMin;
-  const baseTip = onTime ? Math.max(2, 5 - (state.lastTravelBumps || 0)) : 0;
+  const ws = windowStatus(order, state.clockMin);
+  const arrived = state.deliveryArrivalMin ?? state.clockMin;
+  const onTime = ws === "ontime";
+  const baseTip = onTime ? (order.urgent ? 8 : Math.max(2, 5 - (state.lastTravelBumps || 0))) : 0;
+
+  const pill = {
+    early: "⏳ Temprano",
+    ontime: "✅ En ventana",
+    late: "⏰ Tarde",
+    verylate: "🚫 Muy tarde",
+  }[ws];
 
   let clientQuote = "";
   let choices = [];
+  const leaveBtn = {
+    id: "leave",
+    label: "🚶 Irte y volver después (el pedido sigue aceptado)",
+    cls: "btn-ghost",
+    run: () => leaveDelivery(),
+  };
 
-  if (order.archetype === "caserita") {
-    clientQuote = `«¡Hola casero! Lindo el ${prod.name}... pero rebájame pues, dame en ${formatBs(order.price - 8)} nomás.»`;
+  if (ws === "verylate") {
+    clientQuote = "«¿Recién apareces, casero? Ya lo compré en otro lado. Otra vez será…»";
+    choices = [{
+      id: "cancel",
+      label: "😞 Aceptar la cancelación (−0,5★, el producto vuelve a tu mochila)",
+      cls: "btn-red",
+      run: () => {
+        cancelVeryLate(state, order);
+        sfx.bump();
+        showToast("Pedido cancelado", order.client + " ya no te espera. −0,5★.", "warn");
+        leaveDelivery();
+      },
+    }];
+  } else if (ws === "early") {
+    clientQuote = "«Todavía no salgo, casero. Espérame nomás, llego a las " + formatClock(order.windowStart) + ".»";
+    choices = [
+      {
+        id: "wait",
+        label: "⏳ Esperar hasta las " + formatClock(order.windowStart) + " (+" + (order.windowStart - state.clockMin) + " min)",
+        cls: "btn-primary",
+        run: () => {
+          const notes = waitUntil(state, order.windowStart);
+          announceNotes(notes);
+          persist();
+          renderDelivery();
+        },
+      },
+      leaveBtn,
+    ];
+  } else if (order.archetype === "caserita") {
+    clientQuote = "«¡Hola casero! Lindo el " + prod.name + "... pero rebájame pues, dame en " + formatBs(order.price - 8) + " nomás.»";
     choices = [
       {
         id: "firm",
-        label: `😎 Defender precio (${formatBs(order.price)}) con sonrisa`,
+        label: "😎 Defender precio (" + formatBs(order.price) + ") con sonrisa",
         cls: "btn-primary",
         run: () => {
-          unlockAchievement(state, "regateo", (t, b, tone) => {
-            sfx.achieve();
-            showToast(t, b, tone);
-          });
+          unlockAchievement(state, "regateo", (t, b, tone) => { sfx.achieve(); showToast(t, b, tone); });
           completeDelivery(order, order.price, baseTip, 0.2, "«¡Uy qué duro eres, joven! Ya pues, toma completo.»");
         },
       },
       {
         id: "discount",
-        label: `🤝 Hacer rebajita (${formatBs(order.price - 8)}, +0.3★)`,
+        label: "🤝 Hacer rebajita (" + formatBs(order.price - 8) + ", +0.3★)",
         cls: "btn-green",
-        run: () => {
-          completeDelivery(order, order.price - 8, 2, 0.3, "«¡Así me gusta! Te voy a recomendar a mis comadres.»");
-        },
+        run: () => completeDelivery(order, order.price - 8, Math.min(baseTip, 2), 0.3, "«¡Así me gusta! Te voy a recomendar a mis comadres.»"),
       },
     ];
   } else if (order.archetype === "billete200") {
     const neededChange = 200 - order.price;
     const hasChange = state.money >= neededChange;
-    clientQuote = `«Aquí tienes, joven... solo tengo billete de Bs 200. ¿Tienes cambio de ${formatBs(neededChange)}?»`;
+    clientQuote = "«Aquí tienes, joven... solo tengo billete de Bs 200. ¿Tienes cambio de " + formatBs(neededChange) + "?»";
     if (hasChange) {
-      choices = [
-        {
-          id: "exact",
-          label: `💵 Dar cambio exacto (+Bs 5 propina)`,
-          cls: "btn-green",
-          run: () => {
-            unlockAchievement(state, "cambio", (t, b, tone) => {
-              sfx.achieve();
-              showToast(t, b, tone);
-            });
-            completeDelivery(order, order.price, 5, 0.3, "«¡Qué capa/o! Siempre listo con cambio, toma para tu pasaje.»");
-          },
+      choices = [{
+        id: "exact",
+        label: "💵 Dar cambio exacto" + (onTime ? " (+Bs 5 propina)" : ""),
+        cls: "btn-green",
+        run: () => {
+          unlockAchievement(state, "cambio", (t, b, tone) => { sfx.achieve(); showToast(t, b, tone); });
+          completeDelivery(order, order.price, onTime ? 5 : 0, 0.3, "«¡Qué listo! Siempre con cambio, toma para tu pasaje.»");
         },
-      ];
+      }];
     } else {
-      choices = [
-        {
-          id: "kiosk",
-          label: `🏃 Buscar cambio en el kiosco (+20 min, sin propina)`,
-          cls: "btn-primary",
-          run: () => {
-            state.clockMin += 20;
-            completeDelivery(order, order.price, 0, 0.1, "«Uf, gracias por conseguir cambio en la tienda.»");
-          },
+      choices = [{
+        id: "kiosk",
+        label: "🏃 Buscar cambio en el kiosco (+20 min, sin propina)",
+        cls: "btn-primary",
+        run: () => {
+          state.clockMin += 20;
+          announceNotes(refreshOrders(state));
+          completeDelivery(order, order.price, 0, 0.1, "«Uf, gracias por conseguir cambio en la tienda.»");
         },
-      ];
+      }];
     }
   } else if (order.archetype === "atrasado") {
     clientQuote = "«¡Perdón casero! Ya estoy llegando, 5 minutitos nomás (en realidad son 30 min)...»";
     choices = [
       {
         id: "wait",
-        label: `⏳ Esperar 30 min (cobras ${formatBs(order.price)} + Bs 4 propina)`,
+        label: "⏳ Esperar 30 min (cobras " + formatBs(order.price) + (onTime ? " + propina si sigues en ventana" : "") + ")",
         cls: "btn-green",
         run: () => {
           state.clockMin += 30;
-          unlockAchievement(state, "atrasado", (t, b, tone) => {
-            sfx.achieve();
-            showToast(t, b, tone);
-          });
+          announceNotes(refreshOrders(state));
+          unlockAchievement(state, "atrasado", (t, b, tone) => { sfx.achieve(); showToast(t, b, tone); });
           completeDelivery(order, order.price, 4, 0.3, "«¡Mil gracias por esperarme! Toma una propinita.»");
         },
       },
       {
         id: "leave",
-        label: "🚶 Irse y cancelar (-0.3★, ahorras tiempo)",
+        label: "🚶 Irte y cancelar (−0.3★, ahorras tiempo)",
         cls: "btn-ghost",
         run: () => {
-          order.status = "declined";
+          order.status = "cancelled";
           state.dayStats.missed += 1;
           state.totalStats.missed += 1;
           adjustReputation(state, -0.3);
-          state.activeDeliveryId = null;
-          state.screen = "hub";
-          state.hubTab = "chats";
           showToast("Pedido cancelado", "Ahorraste 30 min pero bajó tu reputación.", "warn");
-          persist();
-          render();
+          leaveDelivery();
         },
       },
     ];
   } else {
     clientQuote = onTime
-      ? `«¡Llegaste justo a tiempo a ${loc.short}! Qué buen servicio, casero.»`
-      : `«Llegaste un poquito tarde, pero igual me llevo el ${prod.name}.»`;
-    choices = [
-      {
-        id: "handoff",
-        label: `🤝 Entregar ${prod.emoji} y cobrar ${formatBs(order.price)}${baseTip > 0 ? ` (+Bs ${baseTip} propina)` : ""}`,
-        cls: "btn-green",
-        run: () => {
-          completeDelivery(order, order.price, baseTip, onTime ? 0.2 : 0, "¡Entrega completada! Gracias por comprar.");
-        },
-      },
-    ];
+      ? "«¡Llegaste justo en la hora a " + loc.short + "! Qué buen servicio, casero.»"
+      : "«Llegaste tarde, casero… pero igual me lo llevo. Eso sí, propina no hay.»";
+    choices = [{
+      id: "handoff",
+      label: "🤝 Entregar " + prod.emoji + " y cobrar " + formatBs(order.price) + (baseTip > 0 ? " (+" + formatBs(baseTip) + " propina)" : ""),
+      cls: "btn-green",
+      run: () => completeDelivery(order, order.price, baseTip, onTime ? 0.2 : 0, onTime ? "¡Entrega dentro de la ventana!" : "Entrega tarde: sin propina."),
+    }];
   }
 
-  uiRoot.innerHTML = `
-    <div class="screen">
-      <div class="delivery-wrap">
-        <div style="display:flex;flex-direction:column;gap:14px;">
-          <div class="phone-header">
-            <div class="phone-brand">📍 Entrega en ${loc.name}</div>
-            <div class="pill ${onTime ? "pill-money" : "pill-alert"}">${onTime ? "✅ A tiempo" : "⏰ Tarde"} (${formatClock(state.clockMin)})</div>
-          </div>
+  const lateNote = ws === "late"
+    ? '<div class="story-note">⏰ Llegaste después de las ' + formatClock(order.windowEnd) + ': sin propina. Si pasas de las ' + formatClock(order.windowEnd + RULES.lateGrace) + ", el cliente cancela.</div>"
+    : "";
+  const hailNote = state.lastTripHailWalk && arrived > order.windowEnd && ws !== "early"
+    ? '<div class="story-note">🌨️ Llegaste tarde caminando con granizada: −0,2★ extra.</div>'
+    : "";
 
-          <div class="card">
-            <div class="speaker-row">
-              <div class="speaker-emoji">${order.emoji}</div>
-              <div>
-                <div style="font-size:17px;font-weight:900;">${order.client}</div>
-                <div style="font-size:12px;color:#94a3b8;">${order.archetypeLabel} · ${prod.emoji} ${order.qty}× ${prod.name}</div>
-              </div>
-            </div>
-            <div class="chat-bubble" style="margin-top:12px;font-size:15px;">${clientQuote}</div>
-          </div>
-
-          ${state.lastTripHailWalk && (state.deliveryArrivalMin ?? state.clockMin) > order.deadlineMin
-            ? `<div class="story-note">🌨️ Llegaste tarde con granizada: sin propina y −0,2★. Igual puedes completar la venta.</div>`
-            : ""}
-          <div class="card" style="display:flex;align-items:center;gap:12px;">
-            <img class="speaker-avatar" src="${ch.portrait}" alt="${ch.name}">
-            <div style="font-size:13px;color:#cbd5e1;">
-              <strong>${ch.name}:</strong> Tienes <strong>${formatBs(state.money)}</strong> en caja. ¿Cómo cierras esta venta?
-            </div>
-          </div>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:10px;">
-          ${choices.map((c, idx) => `<button class="btn ${c.cls} btn-block" data-choice="${idx}">${c.label}</button>`).join("")}
-        </div>
-      </div>
-    </div>
-  `;
+  uiRoot.innerHTML =
+    '<div class="screen"><div class="delivery-wrap"><div style="display:flex;flex-direction:column;gap:14px;">' +
+    '<div class="phone-header"><div class="phone-brand">📍 Entrega en ' + loc.name + '</div><div class="pill ' + (onTime ? "pill-money" : "pill-alert") + '">' + pill + " (" + formatClock(state.clockMin) + ")</div></div>" +
+    '<div class="card"><div class="speaker-row"><div class="speaker-emoji">' + order.emoji + "</div><div>" +
+    '<div style="font-size:17px;font-weight:900;">' + order.client + (order.urgent ? ' <span class="urgent-badge">⚡ URGENTE</span>' : "") + "</div>" +
+    '<div style="font-size:12px;color:#94a3b8;">' + order.archetypeLabel + " · " + prod.emoji + " " + order.qty + "× " + prod.name + "</div></div></div>" +
+    '<div class="chat-bubble" style="margin-top:12px;font-size:15px;">' + clientQuote + "</div>" +
+    '<div class="order-meta" style="margin-top:8px;"><span class="meta-chip warn">⏰ Ventana ' + windowLabel(order) + "</span><span class=\"meta-chip\">💵 " + formatBs(order.price) + "</span></div></div>" +
+    lateNote + hailNote +
+    '<div class="card" style="display:flex;align-items:center;gap:12px;"><img class="speaker-avatar" src="' + ch.portrait + '" alt="' + ch.name + '">' +
+    '<div style="font-size:13px;color:#cbd5e1;"><strong>' + ch.name + ":</strong> Tienes <strong>" + formatBs(state.money) + "</strong> en caja.</div></div></div>" +
+    '<div style="display:flex;flex-direction:column;gap:10px;">' +
+    choices.map((c, idx) => '<button class="btn ' + c.cls + ' btn-block" data-choice="' + idx + '">' + c.label + "</button>").join("") +
+    "</div></div></div>";
 
   uiRoot.querySelectorAll("[data-choice]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const idx = Number(btn.dataset.choice);
-      choices[idx].run();
-    });
+    btn.addEventListener("click", () => choices[Number(btn.dataset.choice)].run());
   });
 }
 
 function completeDelivery(order, saleAmount, tipAmount, repDelta, feedbackMsg) {
   sfx.cash();
   const arrived = state.deliveryArrivalMin ?? state.clockMin;
-  if (state.lastTripHailWalk && arrived > order.deadlineMin) {
-    tipAmount = 0;
-    repDelta = Math.min(repDelta, 0) - 0.2;
-    feedbackMsg += " Llegaste tarde durante la granizada: sin propina y −0,2★.";
-  }
+  const res = finishDelivery(state, order, saleAmount, tipAmount, repDelta, state.clockMin);
   if (state.lastTripHailWalk) gameAchievement("granizada");
-  order.status = "delivered";
-  state.inventory[order.productId] = Math.max(0, (state.inventory[order.productId] || 0) - order.qty);
-  state.money += saleAmount + tipAmount;
-  state.dayStats.sales += saleAmount;
-  state.dayStats.tips += tipAmount;
-  state.dayStats.deliveries += 1;
-  state.totalStats.sales += saleAmount;
-  state.totalStats.tips += tipAmount;
-  state.totalStats.deliveries += 1;
-  adjustReputation(state, repDelta);
+  if ((state.onTimeCount || 0) >= 5) gameAchievement("suiza");
   state.activeDeliveryId = null;
-
-  showToast(`+${formatBs(saleAmount + tipAmount)}`, feedbackMsg, "good");
-
-  // If all orders of today are finished, go straight to Day Summary!
-  const remaining = state.orders.filter((o) => o.status === "incoming" || o.status === "accepted").length;
-  if (remaining === 0) {
-    state.screen = "daySummary";
-    sfx.dayEnd();
-  } else {
-    state.screen = "hub";
-    state.hubTab = "chats";
-  }
+  state.deliveryArrivalMin = null;
+  state.deliveryFor = null;
+  showToast("+" + formatBs(saleAmount + res.tipAmount), feedbackMsg + (res.onTime ? "" : " (fuera de ventana: sin propina)"), "good");
+  state.screen = "hub";
+  state.hubTab = "chats";
   persist();
-  render();
+  if (!maybeCloseDay()) render();
 }
 
-// ==========================================
-// DAY SUMMARY & CHAPTER END
-// ==========================================
 
 function renderDaySummary() {
   const dayDef = getCurrentDayDef();
   const ds = state.dayStats;
-  const net = ds.sales + ds.tips - ds.fares - ds.restock;
+  const fixed = ds.fixed || 0;
+  const net = ds.sales + ds.tips - ds.fares - ds.restock - fixed;
   const isLastDay = state.dayIndex >= DAYS.length - 1;
-  const totalStock = Object.values(state.inventory).reduce((a, b) => a + b, 0);
+  const nw = netWorth(state);
+  const verdict = evaluateEndOfDay(state);
+  const debt = state.money < 0;
+  const cancelled = (state.dayResult && state.dayResult.cancelled) || [];
 
-  uiRoot.innerHTML = `
-    <div class="screen">
-      <div class="delivery-wrap">
-        <div style="display:flex;flex-direction:column;gap:14px;">
-          <div>
-            <span class="pill pill-clock">RESUMEN · DÍA ${dayDef.day} DE 3</span>
-            <h1 class="screen-h1" style="margin-top:8px;">${dayDef.title}</h1>
-            <p class="screen-sub">Entregas completadas hoy: <strong>${ds.deliveries}</strong> · Reputación: <strong style="color:#fde68a;">★ ${state.reputation.toFixed(1)}</strong></p>
-          </div>
-
-          <div class="card summary-table">
-            <div class="sum-row"><span>Ventas del día</span><span style="color:#86efac;">+${formatBs(ds.sales)}</span></div>
-            <div class="sum-row"><span>Propinas y bonos</span><span style="color:#fde68a;">+${formatBs(ds.tips)}</span></div>
-            <div class="sum-row"><span>Pasajes (teleférico / minibús)</span><span style="color:#fca5a5;">-${formatBs(ds.fares)}</span></div>
-            <div class="sum-row"><span>Compras a Don Gonza</span><span style="color:#fca5a5;">-${formatBs(ds.restock)}</span></div>
-            <div class="sum-row total"><span>Balance del día</span><span>${net >= 0 ? "+" : ""}${formatBs(net)}</span></div>
-          </div>
-
-          <div class="card">
-            <div style="font-size:13px;color:#cbd5e1;line-height:1.45;">
-              💰 Billetera actual: <strong style="color:#86efac;">${formatBs(state.money)}</strong><br>
-              🎒 Stock en mochila: <strong>${totalStock} producto(s)</strong>
-              ${!isLastDay && totalStock <= 1 ? `<div style="color:#fde68a;margin-top:6px;">💡 ¡Casi sin mercadería! Mañana pasa por <strong>Mochila → Don Gonza</strong> para reabastecer.</div>` : ""}
-            </div>
-          </div>
-        </div>
-
-        <button class="btn btn-primary btn-block" id="btn-next-day">
-          ${isLastDay ? "🎉 Ver cierre del Capítulo 1" : `🌅 Empezar Día ${dayDef.day + 1}`}
-        </button>
-      </div>
-    </div>
-  `;
+  uiRoot.innerHTML =
+    '<div class="screen"><div class="delivery-wrap"><div style="display:flex;flex-direction:column;gap:14px;">' +
+    '<div><span class="pill pill-clock">RESUMEN · DÍA ' + dayDef.day + ' DE 3 · cierre ' + formatClock(RULES.close) + '</span>' +
+    '<h1 class="screen-h1" style="margin-top:8px;">' + dayDef.title + '</h1>' +
+    '<p class="screen-sub">Entregas hoy: <strong>' + ds.deliveries + '</strong> · Reputación: <strong style="color:#fde68a;">★ ' + state.reputation.toFixed(1) + '</strong></p></div>' +
+    '<div class="card summary-table">' +
+    '<div class="sum-row"><span>Ventas del día</span><span style="color:#86efac;">+' + formatBs(ds.sales) + '</span></div>' +
+    '<div class="sum-row"><span>Propinas y bonos</span><span style="color:#fde68a;">+' + formatBs(ds.tips) + '</span></div>' +
+    '<div class="sum-row"><span>Pasajes</span><span style="color:#fca5a5;">−' + formatBs(ds.fares) + '</span></div>' +
+    '<div class="sum-row"><span>Compras a Don Gonza</span><span style="color:#fca5a5;">−' + formatBs(ds.restock) + '</span></div>' +
+    '<div class="sum-row"><span>🏠 Alquiler del cuarto + comida</span><span style="color:#fca5a5;">−' + formatBs(fixed) + '</span></div>' +
+    '<div class="sum-row total"><span>Balance del día</span><span>' + (net >= 0 ? "+" : "−") + formatBs(Math.abs(net)) + '</span></div></div>' +
+    (cancelled.length ? '<div class="story-note">🚫 Al cierre quedaron sin entregar: ' + cancelled.map((o) => o.client).join(", ") + ' (−0,4★ cada uno).</div>' : "") +
+    '<div class="card" style="font-size:13px;color:#cbd5e1;line-height:1.5;">' +
+    (debt ? '📕 <strong style="color:#fca5a5;">Le debes ' + formatBs(-state.money) + ' a Don Gonza.</strong> Se descuenta de tus próximas ventas.<br>' : '💰 Caja: <strong style="color:#86efac;">' + formatBs(state.money) + '</strong><br>') +
+    '📊 Patrimonio (caja + mercadería): <strong>' + formatBs(nw) + '</strong> · Meta del capítulo: <strong>' + formatBs(RULES.target) + '</strong><br>' +
+    '★ Reputación: <strong>' + state.reputation.toFixed(1) + '</strong> · mínima para ganar: ' + RULES.winRep.toFixed(1) + ' · si baja de ' + RULES.loseRep.toFixed(1) + ', pierdes' +
+    '</div></div>' +
+    '<button class="btn btn-primary btn-block" id="btn-next-day">' +
+    (verdict.result === "lose" ? "📋 Ver resultado" : isLastDay ? "🎉 Ver cierre del Capítulo 1" : "🌅 Empezar Día " + (dayDef.day + 1)) +
+    '</button></div></div>';
 
   document.getElementById("btn-next-day").addEventListener("click", () => {
     sfx.click();
+    if (verdict.result === "lose") {
+      state.lossReason = verdict.reason;
+      state.screen = "lose";
+      persist();
+      render();
+      return;
+    }
     if (isLastDay) {
+      const margin = nw - RULES.target;
+      if (margin < 20) gameAchievement("salve");
       state.screen = "chapterEnd";
       sfx.achieve();
     } else {
       state.dayIndex += 1;
-      state.clockMin = 8 * 60 + 30;
+      state.clockMin = RULES.dayStart;
       state.location = "casa";
       state.lastTransport = null;
+      state.lastTripHailWalk = false;
       state.selectedMapNode = null;
       state.dayStats = emptyDayStats();
-      state.orders = cloneDayOrders(state.dayIndex);
+      state.dayResult = null;
+      state.orders = startDayOrders(state.dayIndex);
+      announceNotes(refreshOrders(state));
       state.screen = "story";
+      state.daySnapshot = snapshot(state);
     }
+    persist();
+    render();
+  });
+}
+
+function renderLose() {
+  const reason = state.lossReason;
+  const nw = netWorth(state);
+  const text = reason === "reputacion"
+    ? "«Nadie te quiere comprar… tus clientes se fueron donde la competencia.»"
+    : "«No llegaste a la meta de " + formatBs(RULES.target) + " de patrimonio. Te toca volver a vender en la feria de tu tía.»";
+  uiRoot.innerHTML =
+    '<div class="screen" id="lose-screen"><div class="delivery-wrap"><div style="display:flex;flex-direction:column;gap:14px;">' +
+    '<div><span class="pill pill-alert">CAPÍTULO 1 · NO SUPERADO</span>' +
+    '<h1 class="screen-h1" style="margin-top:10px;">😵 Te toca volver a vender en la feria de tu tía</h1>' +
+    '<p class="story-text">' + text + '</p></div>' +
+    '<div class="card summary-table">' +
+    '<div class="sum-row"><span>Día</span><span>' + (state.dayIndex + 1) + ' de 3</span></div>' +
+    '<div class="sum-row"><span>Patrimonio</span><span>' + formatBs(nw) + ' / meta ' + formatBs(RULES.target) + '</span></div>' +
+    '<div class="sum-row"><span>Caja</span><span>' + (state.money < 0 ? "Debes " + formatBs(-state.money) : formatBs(state.money)) + '</span></div>' +
+    '<div class="sum-row"><span>Reputación</span><span>★ ' + state.reputation.toFixed(1) + '</span></div>' +
+    '<div class="sum-row"><span>Entregas totales</span><span>' + state.totalStats.deliveries + '</span></div>' +
+    '</div>' +
+    '<div class="story-note">💡 Consejo: acepta solo lo que alcanzas a entregar dentro de su ventana, usa el teleférico cuando haya bloqueo o lluvia y no dejes pedidos aceptados al cierre de las 20:00.</div>' +
+    '</div><div style="display:flex;flex-direction:column;gap:10px;">' +
+    '<button class="btn btn-primary btn-block" id="btn-retry-day">🔁 Reintentar el último día</button>' +
+    '<button class="btn btn-ghost btn-block" id="btn-restart-chapter">🔄 Empezar el capítulo de nuevo</button>' +
+    '</div></div></div>';
+
+  document.getElementById("btn-retry-day").addEventListener("click", () => {
+    sfx.click();
+    const snap = state.daySnapshot;
+    if (snap) {
+      const keepAch = state.achievements;
+      state = JSON.parse(JSON.stringify(snap));
+      state.daySnapshot = JSON.parse(JSON.stringify(snap));
+      state.achievements = Array.from(new Set([...(state.achievements || []), ...keepAch]));
+      state.screen = "story";
+      state.lossReason = null;
+    } else {
+      clearState();
+      state = createInitialState(state.character);
+    }
+    persist();
+    render();
+  });
+  document.getElementById("btn-restart-chapter").addEventListener("click", () => {
+    sfx.click();
+    const ch = state.character;
+    clearState();
+    state = createInitialState(ch);
     persist();
     render();
   });
@@ -1377,7 +1495,7 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste el prototipo 0.1.1 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.0 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 

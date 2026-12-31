@@ -922,3 +922,17 @@ html, body {
   .hud-with-weather .pill { padding: 4px 7px; font-size: 11px; }
 }
 .event-art .story-tag { z-index: 2; }
+
+/* v0.2.0 */
+.hud-goal { color: #fde68a; font-weight: 700; }
+.order-card.urgent { border-color: rgba(251, 146, 60, 0.85); box-shadow: 0 0 0 2px rgba(251, 146, 60, 0.25); }
+.urgent-badge {
+  display: inline-block;
+  background: linear-gradient(135deg, #fb923c, #ef4444);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 3px 8px;
+  border-radius: 999px;
+  letter-spacing: 0.4px;
+}
