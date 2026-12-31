@@ -315,13 +315,13 @@ export const DAYS = [
     title: "Día 3 · Cierre de semana",
     bloqueo: false,
     story: {
-      // Ilustración nueva: minibuses circulando por El Prado tras levantarse el bloqueo.
-      art: "assets/story/bloqueo-levantado.jpg",
+      // Ilustración nueva: minibuses circulando por la Avenida Mariscal Santa Cruz tras levantarse el bloqueo.
+      art: "assets/story/bloqueo-levantado.jpg?v=0.2.3",
       tag: "CAPÍTULO 1 · DÍA FINAL",
       speakerName: "Don Gonza (Mayorista)",
       speakerEmoji: "📦",
       headline: "«¡Volvieron los minibuses y hay demanda!»",
-      text: "Se despejó el centro y los pedidos siguen entrando. Si te quedaste sin stock, pasa por la pestaña Mochila para comprarle a Don Gonza antes de aceptar los pedidos finales.",
+      text: "Se despejó el centro, los minibuses vuelven a circular por la Avenida Mariscal Santa Cruz y los pedidos siguen entrando. Si te quedaste sin stock, pasa por la pestaña Mochila para comprarle a Don Gonza antes de aceptar los pedidos finales.",
       note: "¡Atención al cielo! Hoy hay granizada desde las 09:00: caminar tomará el doble de tiempo.",
     },
     orders: [
