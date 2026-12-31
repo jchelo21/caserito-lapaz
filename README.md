@@ -29,7 +29,7 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
   - **Caminar** (gratis): siempre está disponible, también entre San Miguel y el centro. La caminata larga a Zona Sur toma 70 min (el doble con granizada). Así, aunque no haya teleférico a Correos y el minibús esté bloqueado, siempre puedes llegar caminando.
 - **Monedas en los viajes:** cada moneda recogida da **Bs 0,10**. La propina por tocar la bocina del minibús también da Bs 0,10. El dinero se muestra con coma decimal, por ejemplo **Bs 1,30**.
 - **Paquetería de Correos:** lo que compras a Don Gonza queda «en camino» y está listo 60 minutos después en Correos. Ve a Correos y toca **Recoger encomienda**: hacer la fila toma 20 minutos y después los productos pasan a tu mochila. Las compras se juntan en una misma encomienda y cada compra llega 60 minutos después de pagarla; si solo una parte llegó, puedes recoger esa parte y dejar el resto para después. Las encomiendas no recogidas esperan hasta el día siguiente y su valor cuenta en tu patrimonio.
-- **Evento de bloqueo:** el Día 2 los minibuses quedan bloqueados en la Mariscal Santa Cruz frente a Correos; combina teleférico + caminata para ganar el bono *Combo paceño*.
+- **Evento de bloqueo:** el Día 2 hay bloqueos en el centro y los minibuses no circulan; combina teleférico + caminata para ganar el bono *Combo paceño*.
 - **Clientes paceños:** la caserita regateadora, el fantasma del «¿sigue disponible?», el del billete de 200 sin cambio, el que cambia la ubicación a último momento y el atrasado.
 - **Don Gonza (Mayorista), logros y autoguardado:** compra mercadería en la pestaña Mochila y recógela en Correos y retoma tu partida cuando quieras desde `localStorage`. Las partidas de 0.1.x se reinician porque no tienen ventanas ni pedidos por horario.
 - **Esperar el próximo mensaje:** si todavía pueden llegar pedidos, puedes esperar 30 min (o hasta el siguiente mensaje) para que avance el reloj sin viajar.
@@ -43,6 +43,8 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
 - Las compras a Don Gonza se envían a la paquetería de Correos y hay que ir a recogerlas.
 - Las partidas guardadas de 0.2.0 siguen funcionando y conservan el dinero y los productos que ya tenías. La meta de patrimonio sigue en Bs 540.
 
+- Los avisos de bloqueo usan un lenguaje más natural, y las trancaderas muestran una calle y una ilustración según la ruta.
+
 ### 0.2.0 · Reto real
 - Pedidos que llegan durante el día, pedidos urgentes, ventanas de entrega, gastos diarios y condiciones para ganar o perder el capítulo.
 - Caminar siempre está disponible, también entre San Miguel y Correos.
@@ -53,7 +55,7 @@ La hoja de transporte muestra el riesgo de cada opción antes de viajar. Los eve
 
 | Evento | Cuándo ocurre | Efecto |
 | --- | --- | --- |
-| Trancadera | 25% de los viajes en minibús | Suma 15, 20, 25 o 30 minutos al viaje. |
+| Trancadera | 25% de los viajes en minibús | Suma 15, 20, 25 o 30 minutos al viaje. La calle depende de la ruta: por ejemplo, la 6 de Agosto hacia la Zona Sur o El Prado en el centro. |
 | Corte de energía | 4% de los viajes en teleférico | Te quedas detenido en el aire durante 10, 15 o 20 minutos. |
 | Soleado | Día 1, algunos Días 2 y comienzo del Día 3 | Caminar toma el tiempo normal. |
 | Lluvia | 50% de probabilidad en el Día 2 | Caminar toma un 40% más de tiempo. |

@@ -19,7 +19,7 @@ import {
   adjustReputation,
 } from "./state.js";
 import { SceneManager } from "./scene3d.js";
-import { weatherInfo, walkingTime, rollTripEvent, TRIP_EVENTS } from "./events.js";
+import { weatherInfo, walkingTime, rollTripEvent, TRIP_EVENTS, chooseTrancadera, trancaderaView } from "./events.js";
 import { sfx } from "./audio.js";
 import {
   RULES,
@@ -515,7 +515,7 @@ function renderChatsBody(dayDef, acceptedOrders, activeCount) {
     : "";
 
   return '<div class="phone-header"><div class="phone-brand">📱 ChatCaserito · ' + ch.name + '</div><div style="font-size:11px;color:#94a3b8;">Estás en: <strong style="color:#fff;">' + MAP_NODES[state.location].short + "</strong></div></div>" +
-    (dayDef.bloqueo ? '<div class="story-note" style="margin:0;">🚧 <strong>Bloqueo activo:</strong> Minibuses detenidos. Usa Teleférico y camina el último tramo a Correos.</div>' : "") +
+    (dayDef.bloqueo ? '<div class="story-note" style="margin:0;">🚧 <strong>Hay bloqueos en el centro.</strong> Los minibuses no están pasando; usa el teleférico o ve caminando a Correos.</div>' : "") +
     (upcoming ? '<div class="story-note" style="margin:0;">📨 Más pedidos pueden llegar durante el día. Las ofertas sin respuesta vencen.</div>' : "") +
     renderParcelCard(true) + cards + waitBtn + endDayBtn;
 }
@@ -952,8 +952,10 @@ function startTravel(destId, mode, cost, mins, lineColor) {
   state.dayStats.fares = moneySum(state.dayStats.fares, route.cost);
   state.totalStats.fares = moneySum(state.totalStats.fares, route.cost);
   const event = rollTripEvent(state, mode);
+  const fromId = state.location;
+  if (event && event.type === "trancadera") Object.assign(event, chooseTrancadera(state, fromId, destId));
   state.pendingTravel = {
-    destId, mode, cost: route.cost, mins: route.mins, lineColor,
+    fromId, destId, mode, cost: route.cost, mins: route.mins, lineColor,
     event: event || (route.hail ? { type: "granizada", extraMins: 0, baseMins: route.baseMins } : null),
   };
   state.screen = "travel";
@@ -1179,7 +1181,8 @@ function renderTravelEvent() {
   const def = TRIP_EVENTS[ev.type];
   const ch = CHARACTERS[state.character];
   const dest = MAP_NODES[ev.destId];
-  const art = `assets/story/${ev.type}-${ch.id}.jpg`;
+  const traffic = trancaderaView(state, ev);
+  const art = traffic ? traffic.art : "assets/story/" + ev.type + "-" + ch.id + ".jpg";
   const detail = ev.type === "granizada"
     ? `Caminata a ${dest.short}: ${ev.mins} min (con sol, ${ev.baseMins} min). La mercadería sigue a salvo.`
     : `Demora adicional: +${ev.extraMins} min. Llegaste a ${dest.short} a las ${formatClock(state.clockMin)}.`;
@@ -1190,7 +1193,10 @@ function renderTravelEvent() {
         <div class="story-art event-art">
           <span class="story-tag alert">${def.tag}</span>
           <img class="event-bg" src="${art}" alt="" aria-hidden="true">
+          <div class="event-picture">
           <img class="event-main" src="${art}" alt="${def.title} — ${ch.name}">
+          ${traffic ? '<div class="street-sign" id="street-sign">📍 ' + traffic.sign + "</div>" : ""}
+          </div>
         </div>
         <div class="story-box">
           <div>
@@ -1201,7 +1207,7 @@ function renderTravelEvent() {
                 <h2 class="story-title">${def.title}</h2>
               </div>
             </div>
-            <p class="story-text" style="font-size:18px;">«${def[ch.id]}»</p>
+            <p class="story-text" style="font-size:18px;">«${traffic ? traffic.text : def[ch.id]}»</p>
             <div class="story-note" style="margin-top:14px;">🕒 ${detail}</div>
             ${(ev.coins > 0) ? '<div class="story-note" id="trip-coin-result" style="margin-top:8px;">🪙 ' + ev.coins + (ev.coins === 1 ? " moneda" : " monedas") + " × " + formatBs(COIN_VALUE, true) + " = +" + formatBs(coinsToMoney(ev.coins), true) + " · Caja: " + formatBs(state.money) + "</div>" : ""}
           </div>

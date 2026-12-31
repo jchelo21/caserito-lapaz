@@ -107,3 +107,71 @@ export const TRIP_EVENTS = {
     jhonny: "¡Primero protejan los peluches! Menos mal que la gorra también sirve de casco… más o menos.",
   },
 };
+
+// Calles plausibles para cada ruta; vale en ambos sentidos.
+// Ballivián solo aparece en viajes hacia o desde San Miguel.
+export const TRANCADERA_ROUTES = {
+  "casa|san_miguel": { area: "zonasur", streets: ["la 6 de Agosto", "la Arce", "la Ballivián"] },
+  "estacion_central|san_miguel": { area: "zonasur", streets: ["la 6 de Agosto", "la Arce", "la Ballivián"] },
+  "correos|san_miguel": { area: "zonasur", streets: ["la Arce", "la 6 de Agosto", "la Ballivián"] },
+  "camacho|san_miguel": { area: "zonasur", streets: ["la 6 de Agosto", "la Arce", "la Ballivián"] },
+  "correos|camacho": { area: "centro", streets: ["El Prado", "la Camacho", "la Mariscal Santa Cruz"] },
+  "casa|correos": { area: "centro", streets: ["El Prado", "la Montes", "la Mariscal Santa Cruz"] },
+  "casa|camacho": { area: "centro", streets: ["la Camacho", "El Prado", "la Arce"] },
+  "estacion_central|correos": { area: "centro", streets: ["la Montes", "la Buenos Aires", "la Mariscal Santa Cruz"] },
+  "estacion_central|camacho": { area: "centro", streets: ["la Perú", "la Montes", "la Camacho"] },
+  "casa|estacion_central": { area: "centro", streets: ["la Buenos Aires", "la Perú", "la Montes"] },
+};
+
+const STREET_SIGNS = {
+  "la 6 de Agosto": "Av. 6 de Agosto",
+  "la Arce": "Av. Arce",
+  "la Ballivián": "Av. Ballivián",
+  "El Prado": "El Prado",
+  "la Camacho": "Av. Camacho",
+  "la Mariscal Santa Cruz": "Av. Mariscal Santa Cruz",
+  "la Montes": "Av. Montes",
+  "la Buenos Aires": "Calle Buenos Aires",
+  "la Perú": "Calle Perú",
+};
+
+export function trancaderaOptions(fromId, toId) {
+  return TRANCADERA_ROUTES[fromId + "|" + toId] || TRANCADERA_ROUTES[toId + "|" + fromId] || null;
+}
+
+export function chooseTrancadera(state, fromId, toId) {
+  let route = trancaderaOptions(fromId, toId);
+  if (!route) {
+    // Partidas guardadas antes de que existiera la tabla de rutas.
+    route = toId === "san_miguel"
+      ? TRANCADERA_ROUTES["casa|san_miguel"]
+      : toId === "estacion_central"
+        ? TRANCADERA_ROUTES["casa|estacion_central"]
+        : TRANCADERA_ROUTES["correos|camacho"];
+  }
+  const n = state.tripCount || 0;
+  const street = route.streets[Math.floor(seeded(state.seed, "street", n, fromId || "", toId) * route.streets.length)];
+  const joke = Math.floor(seeded(state.seed, "street-joke", n, toId) * 3);
+  return { street, area: route.area, joke, fromId: fromId || null };
+}
+
+export function trancaderaView(state, ev) {
+  if (ev.type !== "trancadera") return null;
+  const info = ev.street ? ev : { ...ev, ...chooseTrancadera(state, ev.fromId, ev.destId) };
+  const jokes = state.character === "jhonny"
+    ? [
+        "ya nomás llego, dice el chofer. Hasta mi peluche ya parece preocupado.",
+        "Hasta los peatones nos están ganando la carrera.",
+        "El de atrás toca bocina como si con eso se abriera la avenida.",
+      ]
+    : [
+        "ya nomás llego, dice el chofer. Van tres veces que miro el reloj.",
+        "Hasta los peatones nos están ganando la carrera.",
+        "El de atrás toca bocina como si con eso se abriera la avenida.",
+      ];
+  return {
+    text: "Trancadera en " + info.street + "… " + (jokes[info.joke] || jokes[0]),
+    sign: STREET_SIGNS[info.street] || info.street,
+    art: "assets/story/trancadera-" + (info.area === "zonasur" ? "zonasur" : "centro") + "-" + state.character + ".jpg",
+  };
+}

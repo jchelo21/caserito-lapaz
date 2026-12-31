@@ -156,7 +156,7 @@ export function getRouteOptions(fromId, toId, bloqueoActive, weather = "soleado"
       mins: 45,
       available: false,
       blocked: true,
-      subtitle: "🔒 Bloqueo en el centro: «Hoy no hay pasaje, joven»",
+      subtitle: "🔒 Hay bloqueos en el centro: «Hoy no hay pasaje, joven»",
     });
   } else {
     opts.push({
@@ -257,12 +257,12 @@ export const DAYS = [
     bloqueo: true,
     story: {
       art: "assets/story/bloqueo-correos.jpg",
-      tag: "EVENTO · BLOQUEO TOTAL EN CALLES",
+      tag: "EVENTO · BLOQUEOS EN EL CENTRO",
       alert: true,
       speakerName: "Doña Betty (Api y empanadas)",
       speakerEmoji: "🫖",
-      headline: "«Hoy hay bloqueo en la Mariscal, hijito»",
-      text: "La avenida frente a Correos amaneció cerrada y los minibuses están parados. «Hoy no hay pasaje, joven», gritan los cobradores. ¡El teleférico y tus piernas son tu salvación!",
+      headline: "«Hoy hay bloqueos en el centro, hijito»",
+      text: "Hay bloqueos en el centro desde temprano y los minibuses están parados. «Hoy no hay pasaje, joven», gritan los cobradores. ¡El teleférico y tus piernas son tu salvación!",
       note: "Regla del día: Minibús bloqueado. Usa Teleférico entre estaciones y camina el último tramo hacia Correos para ganar bono «Combo paceño».",
     },
     orders: [
