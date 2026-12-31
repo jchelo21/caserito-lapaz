@@ -257,6 +257,7 @@ export const DAYS = [
     bloqueo: true,
     story: {
       art: "assets/story/bloqueo-correos.jpg",
+      altArts: ["assets/story/bloqueo-saltenas.jpg"],
       tag: "EVENTO · BLOQUEOS EN EL CENTRO",
       alert: true,
       speakerName: "Doña Betty (Api y empanadas)",
@@ -314,7 +315,8 @@ export const DAYS = [
     title: "Día 3 · Cierre de semana",
     bloqueo: false,
     story: {
-      art: "assets/story/bloqueo-saltenas.jpg",
+      // Ilustración nueva: minibuses circulando por El Prado tras levantarse el bloqueo.
+      art: "assets/story/bloqueo-levantado.jpg",
       tag: "CAPÍTULO 1 · DÍA FINAL",
       speakerName: "Don Gonza (Mayorista)",
       speakerEmoji: "📦",

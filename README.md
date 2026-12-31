@@ -45,6 +45,8 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
 
 - Los avisos de bloqueo usan un lenguaje más natural, y las trancaderas muestran una calle y una ilustración según la ruta.
 
+- La imagen de los minibuses detenidos frente a piedras ahora es una de las ilustraciones que anuncian el bloqueo, elegida al azar. El día en que se levanta el bloqueo usa su propia ilustración.
+
 ### 0.2.0 · Reto real
 - Pedidos que llegan durante el día, pedidos urgentes, ventanas de entrega, gastos diarios y condiciones para ganar o perder el capítulo.
 - Caminar siempre está disponible, también entre San Miguel y Correos.

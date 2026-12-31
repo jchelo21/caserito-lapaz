@@ -284,13 +284,24 @@ function renderSelect() {
 function renderStory() {
   const dayDef = getCurrentDayDef();
   const st = dayDef.story;
+  const storyArts = [st.art, ...(st.altArts || [])];
+  let storyArt = st.art;
+  if (storyArts.length > 1) {
+    if (!state.storyArtChoices || typeof state.storyArtChoices !== "object") state.storyArtChoices = {};
+    const key = String(state.dayIndex);
+    if (!storyArts.includes(state.storyArtChoices[key])) {
+      state.storyArtChoices[key] = storyArts[Math.floor(Math.random() * storyArts.length)];
+      persist();
+    }
+    storyArt = state.storyArtChoices[key];
+  }
   const ch = CHARACTERS[state.character];
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="story-wrap">
         <div class="story-art">
           <span class="story-tag ${st.alert ? "alert" : ""}">${st.tag}</span>
-          <img src="${st.art}" alt="${st.headline}">
+          <img src="${storyArt}" alt="${st.headline}">
         </div>
         <div class="story-box">
           <div>
