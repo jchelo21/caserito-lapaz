@@ -165,6 +165,7 @@ export function refreshOrders(state) {
   for (const o of state.orders) {
     if (o.status === "incoming" && state.clockMin >= o.expiresAt) {
       o.status = "expired";
+      o.finishedAt = o.expiresAt;
       notes.push({ type: "expired", order: o });
     }
   }
@@ -234,6 +235,7 @@ export function deliveryOutcome(state, order) {
 
 export function cancelVeryLate(state, order) {
   order.status = "cancelled";
+  order.finishedAt = state.clockMin;
   state.dayStats.missed += 1;
   state.totalStats.missed += 1;
   adjustRep(state, RULES.lateCancelRep);
@@ -244,6 +246,8 @@ export function finishDelivery(state, order, saleAmount, tipAmount, repDelta, ar
   const onTime = status === "ontime";
   if (!onTime) tipAmount = 0;
   order.status = "delivered";
+  order.finishedAt = state.clockMin;
+  order.finalPrice = saleAmount;
   order.onTime = onTime;
   state.inventory[order.productId] = Math.max(0, (state.inventory[order.productId] || 0) - order.qty);
   state.money = moneySum(state.money, saleAmount + tipAmount);
@@ -269,10 +273,14 @@ export function closeDay(state) {
   for (const o of state.orders) {
     if (o.status === "accepted") {
       o.status = "missed";
+      o.finishedAt = state.clockMin;
       cancelled.push(o);
       adjustRep(state, RULES.missedRep);
     }
-    if (o.status === "incoming" || o.status === "scheduled") o.status = "expired";
+    if (o.status === "incoming" || o.status === "scheduled") {
+      o.status = "expired";
+      o.finishedAt = state.clockMin;
+    }
   }
   state.dayStats.missed += cancelled.length;
   state.totalStats.missed += cancelled.length;

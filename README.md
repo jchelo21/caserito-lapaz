@@ -1,4 +1,4 @@
-# Caserito: La Paz (Prototipo 0.2.3 · Reto real)
+# Caserito: La Paz (Prototipo 0.2.4 · Reto real)
 
 Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bolivia. Eres un joven emprendedor (Vale o Jhonny) que vende productos por chat y cruza la ciudad en teleférico, minibús o a pie para entregar sus pedidos dentro de la ventana que pide cada cliente, entre bloqueos, caseritas regateadoras y clientes que juran que «ya estoy llegando».
 
@@ -6,7 +6,7 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
 
 ![Caserito: La Paz — Vale y Jhonny frente al Illimani](og-preview.jpg)
 
-## Qué incluye el Prototipo 0.2.3 (Capítulo 1)
+## Qué incluye el Prototipo 0.2.4 (Capítulo 1)
 
 - **Elección de protagonista:** juega como **Vale** o **Jhonny** (mismo punto de partida: Bs 150 y mochila con 6 productos).
 - **3 días de juego:** el día empieza a las 08:30 y cierra a las 20:00. El reloj avanza cuando viajas, esperas o actúas.
@@ -35,6 +35,9 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
 - **Esperar el próximo mensaje:** si todavía pueden llegar pedidos, puedes esperar 30 min (o hasta el siguiente mensaje) para que avance el reloj sin viajar.
 
 ## Historial de cambios
+
+### 0.2.4
+- En Pedidos, los pedidos entregados, cancelados, rechazados y vencidos ahora quedan en la sección desplegable «Completados», debajo de los pedidos activos.
 
 ### 0.2.3
 - Nueva ilustración para el día en que se levanta el bloqueo: minibuses con sus letreros de ruta circulando por la Avenida Mariscal Santa Cruz.

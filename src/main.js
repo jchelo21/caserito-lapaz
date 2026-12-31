@@ -45,6 +45,8 @@ const sceneMgr = new SceneManager(canvas);
 let state = null;
 let selectedCharPreview = "vale";
 let pinLoopId = null;
+let completedOrdersOpen = false;
+let completedOrdersDay = null;
 
 // Expose minimal read-only/test hook
 window.__caserito = {
@@ -177,12 +179,14 @@ function render() {
 }
 
 function renderTitle() {
+  completedOrdersOpen = false;
+  completedOrdersDay = null;
   sceneMgr.enterMap(false);
   const saved = loadState();
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">VERSIÓN 0.2.3 · RETO REAL · CAPÍTULO 1</span>
+        <span class="title-badge">VERSIÓN 0.2.4 · RETO REAL · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -413,6 +417,7 @@ function renderHub() {
   uiRoot.querySelectorAll(".nav-tab").forEach((btn) => {
     btn.addEventListener("click", () => {
       sfx.click();
+      if (state.hubTab !== btn.dataset.tab) completedOrdersOpen = false;
       state.hubTab = btn.dataset.tab;
       if (state.hubTab === "map") {
         sceneMgr.enterMap(dayDef.bloqueo);
@@ -454,6 +459,36 @@ function announceNotes(notes) {
   }
 }
 
+const FINISHED_ORDER_STATUSES = {
+  delivered: "entregado",
+  declined: "rechazado",
+  expired: "vencido",
+  cancelled: "cancelado",
+  missed: "no entregado",
+};
+
+function renderCompletedOrder(o) {
+  const prod = PRODUCTS[o.productId];
+  const delivered = o.status === "delivered";
+  const icon = delivered ? "✅" : "❌";
+  const name = o.client + " · " + o.qty + " " + prod.name;
+  const time = Number.isFinite(o.finishedAt)
+    ? o.finishedAt
+    : (o.status === "expired" && Number.isFinite(o.expiresAt) ? o.expiresAt : null);
+  let result = delivered
+    ? formatBs(Number.isFinite(o.finalPrice) ? o.finalPrice : o.price)
+    : FINISHED_ORDER_STATUSES[o.status];
+  if (time !== null) result += " · " + formatClock(time);
+  let detail = statusLabel(o);
+  if (delivered && o.onTime === false) detail += " fuera de horario";
+  const escaped = (icon + " " + name + " · " + result + " — " + detail)
+    .replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return '<li class="completed-order ' + (delivered ? "success" : "failed") + '" data-completed-order="' + o.id + '" title="' + escaped + '" aria-label="' + escaped + '">' +
+    '<span class="completed-icon" aria-hidden="true">' + icon + '</span>' +
+    '<span class="completed-name">' + name + '</span>' +
+    '<span class="completed-result">· ' + result + '</span></li>';
+}
+
 function statusLabel(o) {
   return {
     delivered: "✅ Entregado",
@@ -466,7 +501,17 @@ function statusLabel(o) {
 
 function renderChatsBody(dayDef, acceptedOrders, activeCount) {
   const ch = CHARACTERS[state.character];
-  const visible = state.orders.filter((o) => o.status !== "scheduled");
+  const visible = state.orders.filter((o) => o.status === "incoming" || o.status === "accepted");
+  const finished = state.orders.filter((o) => Object.prototype.hasOwnProperty.call(FINISHED_ORDER_STATUSES, o.status));
+  if (completedOrdersDay !== state.dayIndex) {
+    completedOrdersOpen = false;
+    completedOrdersDay = state.dayIndex;
+  }
+  const completedHtml = finished.length
+    ? '<details class="completed-orders" id="completed-orders"' + (completedOrdersOpen ? " open" : "") + '>' +
+      '<summary>Completados (' + finished.length + ')</summary>' +
+      '<ul class="completed-list">' + finished.map(renderCompletedOrder).join("") + '</ul></details>'
+    : "";
   const cards = visible
     .map((o) => {
       const prod = PRODUCTS[o.productId];
@@ -528,7 +573,7 @@ function renderChatsBody(dayDef, acceptedOrders, activeCount) {
   return '<div class="phone-header"><div class="phone-brand">📱 ChatCaserito · ' + ch.name + '</div><div style="font-size:11px;color:#94a3b8;">Estás en: <strong style="color:#fff;">' + MAP_NODES[state.location].short + "</strong></div></div>" +
     (dayDef.bloqueo ? '<div class="story-note" style="margin:0;">🚧 <strong>Hay bloqueos en el centro.</strong> Los minibuses no están pasando; usa el teleférico o ve caminando a Correos.</div>' : "") +
     (upcoming ? '<div class="story-note" style="margin:0;">📨 Más pedidos pueden llegar durante el día. Las ofertas sin respuesta vencen.</div>' : "") +
-    renderParcelCard(true) + cards + waitBtn + endDayBtn;
+    renderParcelCard(true) + cards + completedHtml + waitBtn + endDayBtn;
 }
 
 function maybeCloseDay() {
@@ -552,6 +597,12 @@ function endDay() {
 }
 
 function wireChatsEvents() {
+  const completedEl = document.getElementById("completed-orders");
+  if (completedEl) {
+    completedEl.addEventListener("toggle", () => {
+      if (completedEl.isConnected) completedOrdersOpen = completedEl.open;
+    });
+  }
   uiRoot.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.id;
@@ -588,6 +639,7 @@ function wireChatsEvents() {
       } else if (act === "decline") {
         sfx.click();
         order.status = "declined";
+        order.finishedAt = state.clockMin;
         persist();
         renderHub();
       } else if (act === "go-gonza") {
@@ -1415,6 +1467,7 @@ function renderDelivery() {
         cls: "btn-ghost",
         run: () => {
           order.status = "cancelled";
+          order.finishedAt = state.clockMin;
           state.dayStats.missed += 1;
           state.totalStats.missed += 1;
           adjustReputation(state, -0.3);
@@ -1617,7 +1670,7 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.3 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.4 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 
