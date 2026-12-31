@@ -1,3 +1,4 @@
+import { roundMoney } from "./money.js";
 export const CHARACTERS = {
   vale: {
     id: "vale",
@@ -416,7 +417,9 @@ export function formatClock(totalMinutes) {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-export function formatBs(val) {
-  const n = Number(val);
-  return Number.isInteger(n) ? `Bs ${n}` : `Bs ${n.toFixed(2).replace(".", ",")}`;
+export function formatBs(val, alwaysDecimals = false) {
+  const n = roundMoney(val);
+  const abs = Math.abs(n);
+  const text = Number.isInteger(n) && !alwaysDecimals ? String(abs) : abs.toFixed(2).replace(".", ",");
+  return (n < 0 ? "−" : "") + "Bs " + text;
 }

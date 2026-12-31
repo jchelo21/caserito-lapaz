@@ -1,4 +1,4 @@
-# Caserito: La Paz (Prototipo 0.2.0 · Reto real)
+# Caserito: La Paz (Prototipo 0.2.1 · Reto real)
 
 Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bolivia. Eres un joven emprendedor (Vale o Jhonny) que vende productos por chat y cruza la ciudad en teleférico, minibús o a pie para entregar sus pedidos dentro de la ventana que pide cada cliente, entre bloqueos, caseritas regateadoras y clientes que juran que «ya estoy llegando».
 
@@ -6,7 +6,7 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
 
 ![Caserito: La Paz — Vale y Jhonny frente al Illimani](og-preview.jpg)
 
-## Qué incluye el Prototipo 0.2.0 (Capítulo 1)
+## Qué incluye el Prototipo 0.2.1 (Capítulo 1)
 
 - **Elección de protagonista:** juega como **Vale** o **Jhonny** (mismo punto de partida: Bs 150 y mochila con 6 productos).
 - **3 días de juego:** el día empieza a las 08:30 y cierra a las 20:00. El reloj avanza cuando viajas, esperas o actúas.
@@ -27,10 +27,25 @@ Juego casual vertical en 3D hecho con Three.js y WebGL, ambientado en La Paz, Bo
   - **Mi Teleférico** (Bs 3 por línea): el más rápido y confiable, inmune a bloqueos. Un viaje directo toma 22 min; con transbordo hacia o desde San Miguel toma 35 min. Correos no tiene estación de teleférico.
   - **Minibús** (Bs 1,50): llega a todos los puntos, salvo el Día 2 de bloqueo.
   - **Caminar** (gratis): siempre está disponible, también entre San Miguel y el centro. La caminata larga a Zona Sur toma 70 min (el doble con granizada). Así, aunque no haya teleférico a Correos y el minibús esté bloqueado, siempre puedes llegar caminando.
+- **Monedas en los viajes:** cada moneda recogida da **Bs 0,10**. La propina por tocar la bocina del minibús también da Bs 0,10. El dinero se muestra con coma decimal, por ejemplo **Bs 1,30**.
+- **Paquetería de Correos:** lo que compras a Don Gonza queda «en camino» y está listo 60 minutos después en Correos. Ve a Correos y toca **Recoger encomienda**: hacer la fila toma 20 minutos y después los productos pasan a tu mochila. Las compras se juntan en una misma encomienda y cada compra llega 60 minutos después de pagarla; si solo una parte llegó, puedes recoger esa parte y dejar el resto para después. Las encomiendas no recogidas esperan hasta el día siguiente y su valor cuenta en tu patrimonio.
 - **Evento de bloqueo:** el Día 2 los minibuses quedan bloqueados en la Mariscal Santa Cruz frente a Correos; combina teleférico + caminata para ganar el bono *Combo paceño*.
 - **Clientes paceños:** la caserita regateadora, el fantasma del «¿sigue disponible?», el del billete de 200 sin cambio, el que cambia la ubicación a último momento y el atrasado.
-- **Don Gonza (Mayorista), logros y autoguardado:** compra mercadería en la pestaña Mochila y retoma tu partida cuando quieras desde `localStorage`. Las partidas de 0.1.x se reinician porque no tienen ventanas ni pedidos por horario.
+- **Don Gonza (Mayorista), logros y autoguardado:** compra mercadería en la pestaña Mochila y recógela en Correos y retoma tu partida cuando quieras desde `localStorage`. Las partidas de 0.1.x se reinician porque no tienen ventanas ni pedidos por horario.
 - **Esperar el próximo mensaje:** si todavía pueden llegar pedidos, puedes esperar 30 min (o hasta el siguiente mensaje) para que avance el reloj sin viajar.
+
+## Historial de cambios
+
+### 0.2.1
+- Cada moneda de los minijuegos pasa de Bs 1 a **Bs 0,10**. La propina por tocar la bocina, que se cuenta junto con las monedas, también pasa a Bs 0,10.
+- Al terminar un viaje se muestra cuántas monedas recogiste y cuánto dinero sumaron.
+- El dinero se calcula en centavos y los centavos se muestran con dos decimales y coma.
+- Las compras a Don Gonza se envían a la paquetería de Correos y hay que ir a recogerlas.
+- Las partidas guardadas de 0.2.0 siguen funcionando y conservan el dinero y los productos que ya tenías. La meta de patrimonio sigue en Bs 540.
+
+### 0.2.0 · Reto real
+- Pedidos que llegan durante el día, pedidos urgentes, ventanas de entrega, gastos diarios y condiciones para ganar o perder el capítulo.
+- Caminar siempre está disponible, también entre San Miguel y Correos.
 
 ## Eventos y clima
 

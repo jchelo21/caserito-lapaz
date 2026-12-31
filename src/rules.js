@@ -1,3 +1,4 @@
+import { moneySum } from "./money.js";
 // Reglas de v0.2.0 «Reto real». Sin DOM: también las usa la simulación en Node.
 import { DAYS, PRODUCTS, MAP_NODES, getRouteOptions } from "./data.js";
 import { rollTripEvent, walkingTime, weatherInfo, seeded } from "./events.js";
@@ -74,10 +75,70 @@ export function startDayOrders(dayIndex) {
   return (SCHEDULE[dayIndex] || []).map(makeOrder);
 }
 
+// Paquetería: las compras se juntan en una sola encomienda en Correos.
+// Cada compra conserva su hora de llegada; juntar compras no retrasa lo anterior.
+export const PARCEL = { location: "correos", shippingMins: 60, pickupMins: 20 };
+export const GONZA_MESSAGES = [
+  "«Ya lo mandé a Correos, casero. No te olvides tu carnet, que ahí la cola avanza más lento que minibús en Ceja.»",
+  "«Te lo envié a la paquetería de Correos. En una horita nomás llega, hora boliviana exacta… bueno, casi.»",
+  "«Listo, joven, empacadito y con doble cinta. Lo recoges en Correos; llévate paciencia para la fila.»",
+];
+
+export function absTime(state) {
+  return state.dayIndex * 1440 + state.clockMin;
+}
+
+export function shipmentReady(state, sh) {
+  return absTime(state) >= sh.readyAt;
+}
+
+export function parcelItems(state, onlyReady = false) {
+  const out = {};
+  for (const sh of state.parcel?.shipments || []) {
+    if (onlyReady && !shipmentReady(state, sh)) continue;
+    for (const [k, n] of Object.entries(sh.items)) out[k] = (out[k] || 0) + n;
+  }
+  return out;
+}
+
+export function shipPurchase(state, id) {
+  const items = id === "pack" ? { ufo: 1, espada: 1, cubo: 1 } : { [id]: 1 };
+  if (!state.parcel) state.parcel = { location: PARCEL.location, shipments: [] };
+  const readyAt = absTime(state) + PARCEL.shippingMins;
+  const same = state.parcel.shipments.find((sh) => sh.readyAt === readyAt);
+  if (same) {
+    for (const [k, n] of Object.entries(items)) same.items[k] = (same.items[k] || 0) + n;
+  } else {
+    state.parcel.shipments.push({ readyAt, items, notified: false });
+  }
+  const idx = (state.parcelCount || 0);
+  state.parcelCount = idx + 1;
+  state.parcel.message = GONZA_MESSAGES[idx % GONZA_MESSAGES.length];
+  return state.parcel;
+}
+
+export function pickupParcel(state) {
+  if (!state.parcel || state.location !== PARCEL.location) return null;
+  if (state.clockMin >= RULES.close) return null;
+  const items = parcelItems(state, true);
+  if (!Object.keys(items).length) return null;
+  state.clockMin += PARCEL.pickupMins;
+  for (const [k, n] of Object.entries(items)) state.inventory[k] = (state.inventory[k] || 0) + n;
+  state.parcel.shipments = state.parcel.shipments.filter((sh) => !shipmentReadyAtPickup(sh, absTime(state) - PARCEL.pickupMins));
+  if (!state.parcel.shipments.length) state.parcel = null;
+  return { items, notes: refreshOrders(state) };
+}
+
+function shipmentReadyAtPickup(sh, t) {
+  return t >= sh.readyAt;
+}
+
 export function netWorth(state) {
-  let v = state.money;
-  for (const [k, n] of Object.entries(state.inventory)) v += (STOCK_VALUE[k] || 0) * n;
-  return Math.round(v * 10) / 10;
+  const vals = [state.money];
+  for (const [k, n] of Object.entries(state.inventory)) vals.push((STOCK_VALUE[k] || 0) * n);
+  // La mercadería ya pagada sigue siendo tuya aunque esté en la paquetería.
+  for (const [k, n] of Object.entries(parcelItems(state))) vals.push((STOCK_VALUE[k] || 0) * n);
+  return moneySum(...vals);
 }
 
 export function adjustRep(state, delta) {
@@ -93,6 +154,14 @@ export function refreshOrders(state) {
       notes.push({ type: "new", order: o });
     }
   }
+  let fresh = [];
+  for (const sh of state.parcel?.shipments || []) {
+    if (!sh.notified && shipmentReady(state, sh)) {
+      sh.notified = true;
+      fresh.push(sh);
+    }
+  }
+  if (fresh.length) notes.push({ type: "parcel" });
   for (const o of state.orders) {
     if (o.status === "incoming" && state.clockMin >= o.expiresAt) {
       o.status = "expired";
@@ -128,9 +197,9 @@ export function routesFrom(state, destId) {
 export function applyTrip(state, destId, mode, bumps = 0, forcedEvent = undefined) {
   const route = routesFrom(state, destId).find((o) => o.mode === mode);
   if (!route || !route.available || state.money < route.cost) return null;
-  state.money -= route.cost;
-  state.dayStats.fares += route.cost;
-  state.totalStats.fares += route.cost;
+  state.money = moneySum(state.money, -route.cost);
+  state.dayStats.fares = moneySum(state.dayStats.fares, route.cost);
+  state.totalStats.fares = moneySum(state.totalStats.fares, route.cost);
   const ev = forcedEvent !== undefined ? forcedEvent : rollTripEvent(state, mode);
   const hailWalk = mode === "caminar" && route.hail;
   const event = ev || (hailWalk ? { type: "granizada", extraMins: 0, baseMins: route.baseMins } : null);
@@ -143,9 +212,9 @@ export function applyTrip(state, destId, mode, bumps = 0, forcedEvent = undefine
   let combo = false;
   if (prevTransport === "teleferico" && mode === "caminar") {
     combo = true;
-    state.money += 3;
-    state.dayStats.tips += 3;
-    state.totalStats.tips += 3;
+    state.money = moneySum(state.money, 3);
+    state.dayStats.tips = moneySum(state.dayStats.tips, 3);
+    state.totalStats.tips = moneySum(state.totalStats.tips, 3);
   }
   state.lastTransport = mode;
   if (event) state.eventCounts[event.type] = (state.eventCounts[event.type] || 0) + 1;
@@ -177,12 +246,12 @@ export function finishDelivery(state, order, saleAmount, tipAmount, repDelta, ar
   order.status = "delivered";
   order.onTime = onTime;
   state.inventory[order.productId] = Math.max(0, (state.inventory[order.productId] || 0) - order.qty);
-  state.money += saleAmount + tipAmount;
-  state.dayStats.sales += saleAmount;
-  state.dayStats.tips += tipAmount;
+  state.money = moneySum(state.money, saleAmount + tipAmount);
+  state.dayStats.sales = moneySum(state.dayStats.sales, saleAmount);
+  state.dayStats.tips = moneySum(state.dayStats.tips, tipAmount);
   state.dayStats.deliveries += 1;
-  state.totalStats.sales += saleAmount;
-  state.totalStats.tips += tipAmount;
+  state.totalStats.sales = moneySum(state.totalStats.sales, saleAmount);
+  state.totalStats.tips = moneySum(state.totalStats.tips, tipAmount);
   state.totalStats.deliveries += 1;
   if (onTime) {
     state.onTimeCount = (state.onTimeCount || 0) + 1;
@@ -208,9 +277,9 @@ export function closeDay(state) {
   state.dayStats.missed += cancelled.length;
   state.totalStats.missed += cancelled.length;
   const cost = RULES.dailyCost;
-  state.money -= cost;
+  state.money = moneySum(state.money, -cost);
   state.dayStats.fixed = cost;
-  state.totalStats.fixed = (state.totalStats.fixed || 0) + cost;
+  state.totalStats.fixed = moneySum(state.totalStats.fixed || 0, cost);
   state.clockMin = Math.max(state.clockMin, RULES.close);
   return { cancelled, cost };
 }

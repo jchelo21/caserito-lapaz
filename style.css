@@ -936,3 +936,36 @@ html, body {
   border-radius: 999px;
   letter-spacing: 0.4px;
 }
+
+.hud-parcel {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 6px 9px;
+  border: 1px solid rgba(56, 189, 248, .5);
+  border-radius: 10px;
+  background: rgba(14, 116, 144, .28);
+  color: #bae6fd;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  text-align: left;
+  cursor: pointer;
+  pointer-events: auto;
+  flex: 0 0 100%;
+}
+.parcel-card {
+  background: rgba(12, 50, 72, .96);
+  border: 1px solid rgba(56, 189, 248, .65);
+  border-radius: 14px;
+  padding: 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: #e0f2fe;
+  pointer-events: auto;
+  flex-shrink: 0;
+}
+.parcel-title { font-size: 13px; font-weight: 900; }
+.parcel-detail { font-size: 12px; line-height: 1.4; color: #cbd5e1; }
+.parcel-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 3px; }

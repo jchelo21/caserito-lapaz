@@ -1,3 +1,4 @@
+import { normalizeMoney } from "./money.js";
 import { ACHIEVEMENTS } from "./data.js";
 import { newSeed } from "./events.js";
 import { RULES, startDayOrders, refreshOrders } from "./rules.js";
@@ -32,6 +33,7 @@ export function createInitialState(characterId = "vale") {
     onTimeCount: 0,
     daySnapshot: null,
     lossReason: null,
+    parcel: null,
   };
   refreshOrders(s);
   s.daySnapshot = snapshot(s);
@@ -52,6 +54,7 @@ export function snapshot(state) {
 
 export function saveState(state) {
   try {
+    normalizeMoney(state);
     const safe = { ...state };
     if (safe.screen === "travel" && !safe.pendingTravel) safe.screen = "hub";
     localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
@@ -74,7 +77,8 @@ export function loadState() {
     if (!Number.isInteger(parsed.tripCount)) parsed.tripCount = 0;
     parsed.eventCounts = { trancadera: 0, corte: 0, granizada: 0, ...(parsed.eventCounts || {}) };
     if (!parsed.daySnapshot) parsed.daySnapshot = snapshot(parsed);
-    return parsed;
+    if (!parsed.parcel) parsed.parcel = null;
+    return normalizeMoney(parsed);
   } catch {
     return null;
   }

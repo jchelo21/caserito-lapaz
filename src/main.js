@@ -1,3 +1,4 @@
+import { moneySum, coinsToMoney, COIN_VALUE } from "./money.js";
 import {
   CHARACTERS,
   PRODUCTS,
@@ -33,6 +34,7 @@ import {
   startDayOrders,
 } from "./rules.js";
 import { snapshot } from "./state.js";
+import { PARCEL, parcelItems, shipPurchase, pickupParcel, shipmentReady, absTime } from "./rules.js";
 
 const canvas = document.getElementById("game-canvas");
 const pinsLayer = document.getElementById("map-pins-layer");
@@ -180,7 +182,7 @@ function renderTitle() {
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">VERSIÓN 0.2.0 · RETO REAL · CAPÍTULO 1</span>
+        <span class="title-badge">VERSIÓN 0.2.1 · RETO REAL · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -349,6 +351,7 @@ function renderHub() {
       <button class="icon-btn" id="btn-mute" title="Sonido">${sfx.muted ? "🔇" : "🔊"}</button>
       <div class="hud-weather-line" id="hud-weather">${weatherSummary()}</div>
       <div class="hud-weather-line hud-goal" id="hud-goal">🎯 Meta: patrimonio ${formatBs(netWorth(state))} / ${formatBs(RULES.target)} · ★ ${state.reputation.toFixed(1)} (mín. ${RULES.winRep.toFixed(1)}) · Cierre ${formatClock(RULES.close)}</div>
+      ${state.parcel ? '<button class="hud-weather-line hud-parcel" id="hud-parcel">📦 ' + parcelHeadline() + "</button>" : ""}
     </div>
   `;
 
@@ -414,6 +417,7 @@ function renderHub() {
     startPinSync();
   }
   if (state.hubTab === "bag") wireBagEvents();
+  wireParcelEvents();
 }
 
 
@@ -431,6 +435,8 @@ function announceNotes(notes) {
         o.client + " · " + MAP_NODES[o.location].short + " · " + windowLabel(o) + (o.urgent ? " · paga " + formatBs(o.price) : ""),
         o.urgent ? "warn" : "good"
       );
+    } else if (n.type === "parcel") {
+      showToast("📦 Encomienda en Correos", "Ya puedes ir a la paquetería a recoger tu mercadería.", "good");
     } else if (n.type === "expired") {
       showToast("👻 Oferta vencida", n.order.client + " ya no espera respuesta.", "warn");
     }
@@ -511,7 +517,7 @@ function renderChatsBody(dayDef, acceptedOrders, activeCount) {
   return '<div class="phone-header"><div class="phone-brand">📱 ChatCaserito · ' + ch.name + '</div><div style="font-size:11px;color:#94a3b8;">Estás en: <strong style="color:#fff;">' + MAP_NODES[state.location].short + "</strong></div></div>" +
     (dayDef.bloqueo ? '<div class="story-note" style="margin:0;">🚧 <strong>Bloqueo activo:</strong> Minibuses detenidos. Usa Teleférico y camina el último tramo a Correos.</div>' : "") +
     (upcoming ? '<div class="story-note" style="margin:0;">📨 Más pedidos pueden llegar durante el día. Las ofertas sin respuesta vencen.</div>' : "") +
-    cards + waitBtn + endDayBtn;
+    renderParcelCard(true) + cards + waitBtn + endDayBtn;
 }
 
 function maybeCloseDay() {
@@ -683,6 +689,7 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
     <div class="map-banner" id="map-weather">
       <span>${weatherSummary()}<br>🏔️ La Paz 3D · ${acceptedOrders.length > 0 ? `${acceptedOrders.length} entrega(s) pendiente(s)` : "Acepta pedidos en Chats"}</span>
     </div>
+    ${state.parcel && state.location === PARCEL.location && !(state.selectedMapNode && state.selectedMapNode !== state.location) ? renderParcelCard(true) : ""}
     ${bottomPanel}
   `;
 }
@@ -713,6 +720,96 @@ function wireMapEvents() {
       sfx.click();
       startTravel(state.selectedMapNode, mode, cost, mins, lineColor);
     });
+  });
+}
+
+function parcelContents(items) {
+  return Object.entries(items).map(([k, n]) => PRODUCTS[k].emoji + " " + n + "× " + PRODUCTS[k].name).join(", ");
+}
+
+function parcelTime(at) {
+  const day = Math.floor(at / 1440);
+  const minute = at % 1440;
+  if (minute >= RULES.close || day > state.dayIndex) {
+    const next = minute >= RULES.close ? day + 1 : day;
+    const t = minute >= RULES.close || minute < RULES.dayStart ? RULES.dayStart : minute;
+    return (next === state.dayIndex + 1 ? "mañana " : "Día " + (next + 1) + " ") + formatClock(t);
+  }
+  return "~" + formatClock(minute);
+}
+
+function parcelHeadline() {
+  if (!state.parcel) return "";
+  const ready = parcelItems(state, true);
+  if (Object.keys(ready).length) return "Tu encomienda está lista en Correos";
+  const first = Math.min(...state.parcel.shipments.map((sh) => sh.readyAt));
+  return "Tu encomienda llega a Correos " + parcelTime(first);
+}
+
+function renderParcelCard(compact = false) {
+  if (!state.parcel) return "";
+  const ready = parcelItems(state, true);
+  const hasReady = Object.keys(ready).length > 0;
+  const here = state.location === PARCEL.location;
+  const pending = state.parcel.shipments.filter((sh) => !shipmentReady(state, sh));
+  let actions = "";
+  if (here) {
+    if (hasReady) {
+      const partial = pending.length > 0;
+      actions = '<button class="btn btn-green btn-block" data-parcel="pickup">📦 Recoger encomienda (+' + PARCEL.pickupMins + ' min de fila)</button>' +
+        (partial ? '<div class="parcel-detail">Recoges lo que ya llegó; el resto queda en Correos.</div>' : "");
+    } else {
+      actions = '<button class="btn btn-green btn-block" disabled>📦 Recoger encomienda (+' + PARCEL.pickupMins + ' min de fila)</button>' +
+        '<button class="btn btn-sky btn-block" data-parcel="wait">⏳ Esperar a que llegue la encomienda</button>';
+    }
+  } else {
+    actions = '<button class="btn btn-sky btn-block" data-parcel="go">🗺️ Ir a Correos por la encomienda</button>';
+  }
+  const later = hasReady && pending.length
+    ? '<div class="parcel-detail">Listo para recoger: ' + parcelContents(ready) + ". El resto llega " + parcelTime(Math.min(...pending.map((sh) => sh.readyAt))) + ".</div>"
+    : "";
+  return '<div class="parcel-card" id="parcel-' + state.hubTab + '">' +
+    '<div class="parcel-title">📦 ' + (hasReady ? "Lista para recoger" : "En camino") + " · " + parcelHeadline() + "</div>" +
+    '<div class="parcel-detail">Paquetería de Correos · ' + parcelContents(parcelItems(state)) + "</div>" + later +
+    (compact ? "" : '<div class="parcel-detail"><strong>Don Gonza:</strong> ' + state.parcel.message + "</div>") +
+    '<div class="parcel-actions">' + actions + "</div></div>";
+}
+
+function wireParcelEvents() {
+  uiRoot.querySelectorAll("[data-parcel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const act = btn.dataset.parcel;
+      if (!state.parcel) return;
+      sfx.click();
+      if (act === "go") {
+        state.hubTab = "map";
+        state.selectedMapNode = PARCEL.location;
+        sceneMgr.enterMap(getCurrentDayDef().bloqueo);
+      } else if (act === "wait") {
+        const pending = state.parcel.shipments.filter((sh) => !shipmentReady(state, sh));
+        if (pending.length) {
+          const first = Math.min(...pending.map((sh) => sh.readyAt));
+          const target = Math.min(RULES.close, state.clockMin + Math.max(0, first - absTime(state)));
+          announceNotes(waitUntil(state, target));
+        }
+      } else if (act === "pickup") {
+        const res = pickupParcel(state);
+        if (res) {
+          sfx.cash();
+          showToast("📦 ¡Encomienda recogida!", parcelContents(res.items) + " ya está en tu mochila.", "good");
+          announceNotes(res.notes);
+        }
+      }
+      persist();
+      if (!maybeCloseDay()) renderHub();
+    });
+  });
+
+  document.getElementById("hud-parcel")?.addEventListener("click", () => {
+    sfx.click();
+    state.hubTab = "bag";
+    persist();
+    renderHub();
   });
 }
 
@@ -767,6 +864,7 @@ function renderBagBody() {
       : `<div style="font-size:12px;color:#94a3b8;">Todavía sin logros. ¡Caza un fantasma o da cambio exacto de 200!</div>`;
 
   return `
+    ${renderParcelCard(false)}
     <div class="card">
       <div class="card-h"><span>🎒 Tu mochila</span><span style="font-size:12px;color:#86efac;">${formatBs(state.money)}</span></div>
       <div class="inv-grid">${invCards}</div>
@@ -774,7 +872,7 @@ function renderBagBody() {
 
     <div class="card">
       <div class="card-h"><span>📦 Don Gonza · Mayorista</span></div>
-      <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">«Lleva surtido o docena nomás, joven, te sale más barato.»</div>
+      <div style="font-size:12px;color:#cbd5e1;margin-bottom:8px;">«Lleva surtido o docena nomás, joven, te sale más barato.» Tu compra llega a la paquetería de Correos en 60 min; recogerla toma 20 min. Las compras se juntan en una misma encomienda.</div>
       ${shopHtml}
     </div>
 
@@ -793,18 +891,11 @@ function wireBagEvents() {
       const id = btn.dataset.buy;
       const cost = Number(btn.dataset.cost);
       if (state.money < cost) return;
-      state.money -= cost;
-      state.dayStats.restock += cost;
-      state.totalStats.restock += cost;
-      if (id === "pack") {
-        state.inventory.ufo += 1;
-        state.inventory.espada += 1;
-        state.inventory.cubo += 1;
-        showToast("Don Gonza", "Compraste Pack Surtido (+1 UFO, +1 Espada, +1 Cubo)", "good");
-      } else {
-        state.inventory[id] = (state.inventory[id] || 0) + 1;
-        showToast("Don Gonza", `Compraste 1× ${PRODUCTS[id].name}`, "good");
-      }
+      state.money = moneySum(state.money, -cost);
+      state.dayStats.restock = moneySum(state.dayStats.restock, cost);
+      state.totalStats.restock = moneySum(state.totalStats.restock, cost);
+      const parcel = shipPurchase(state, id);
+      showToast("📦 Don Gonza · Encomienda en camino", parcel.message, "good");
       sfx.cash();
       unlockAchievement(state, "gonza", (t, b, tone) => {
         sfx.achieve();
@@ -857,9 +948,9 @@ function startTravel(destId, mode, cost, mins, lineColor) {
   if (state.screen !== "hub") return;
   const route = getCurrentRoutes(destId).find((o) => o.mode === mode);
   if (!route || !route.available || state.money < route.cost) return;
-  state.money -= route.cost;
-  state.dayStats.fares += route.cost;
-  state.totalStats.fares += route.cost;
+  state.money = moneySum(state.money, -route.cost);
+  state.dayStats.fares = moneySum(state.dayStats.fares, route.cost);
+  state.totalStats.fares = moneySum(state.totalStats.fares, route.cost);
   const event = rollTripEvent(state, mode);
   state.pendingTravel = {
     destId, mode, cost: route.cost, mins: route.mins, lineColor,
@@ -878,7 +969,7 @@ function launchTravel() {
       sfx.coin();
     } else if (evt === "honk_clear") {
       sfx.coin();
-      showToast("📯 ¡Paso libre!", "+Bs 1 propina por tocar bocina", "good");
+      showToast("📯 ¡Paso libre!", "+Bs 0,10 propina por tocar bocina", "good");
     } else if (evt === "bump") {
       sfx.bump();
       const msg =
@@ -897,7 +988,7 @@ function launchTravel() {
     const coinEl = document.getElementById("mg-coins");
     if (fill) fill.style.width = `${Math.round(progress * 100)}%`;
     if (pct) pct.textContent = `${Math.round(progress * 100)}%`;
-    if (coinEl) coinEl.textContent = `🪙 +Bs ${coins}${bumps > 0 ? ` · ⚠️ ${bumps}` : ""}`;
+    if (coinEl) coinEl.textContent = "🪙 " + coins + " × " + formatBs(COIN_VALUE, true) + " = +" + formatBs(coinsToMoney(coins), true) + (bumps > 0 ? " · ⚠️ " + bumps : "");
   };
 
   sceneMgr.onMinigameComplete = ({ coins, bumps }) => {
@@ -949,7 +1040,7 @@ function renderTravelHud() {
         </div>
         <div class="mg-bar"><div class="mg-bar-fill" id="mg-fill"></div></div>
         <div class="mg-top-row" style="font-size:12px;color:#fde68a;">
-          <span id="mg-coins">🪙 +Bs 0</span>
+          <span id="mg-coins">🪙 0 × Bs 0,10 = +Bs 0,00</span>
           <span>Llegada estimada: ${formatClock(state.clockMin + tr.mins)}</span>
         </div>
       </div>
@@ -1046,16 +1137,17 @@ function finishTravel(coins, bumps) {
   }
 
   if (coins > 0) {
-    state.money += coins;
-    state.dayStats.tips += coins;
-    state.totalStats.tips += coins;
+    const coinMoney = coinsToMoney(coins);
+    state.money = moneySum(state.money, coinMoney);
+    state.dayStats.tips = moneySum(state.dayStats.tips, coinMoney);
+    state.totalStats.tips = moneySum(state.totalStats.tips, coinMoney);
   }
 
   // Combo paceño: teleférico + caminar!
   if (state.lastTransport === "teleferico" && tr.mode === "caminar") {
-    state.money += 3;
-    state.dayStats.tips += 3;
-    state.totalStats.tips += 3;
+    state.money = moneySum(state.money, 3);
+    state.dayStats.tips = moneySum(state.dayStats.tips, 3);
+    state.totalStats.tips = moneySum(state.totalStats.tips, 3);
     unlockAchievement(state, "combo", (t, b, tone) => {
       sfx.achieve();
       showToast(t, b, tone);
@@ -1064,8 +1156,10 @@ function finishTravel(coins, bumps) {
   }
   state.lastTransport = tr.mode;
 
+  state.lastTripCoins = coins;
+
   if (event) {
-    state.travelEvent = { ...event, bumps, mins: tr.mins, destId: tr.destId };
+    state.travelEvent = { ...event, bumps, mins: tr.mins, destId: tr.destId, coins };
     state.screen = "travelEvent";
     sceneMgr.mode = "idle";
     persist();
@@ -1109,6 +1203,7 @@ function renderTravelEvent() {
             </div>
             <p class="story-text" style="font-size:18px;">«${def[ch.id]}»</p>
             <div class="story-note" style="margin-top:14px;">🕒 ${detail}</div>
+            ${(ev.coins > 0) ? '<div class="story-note" id="trip-coin-result" style="margin-top:8px;">🪙 ' + ev.coins + (ev.coins === 1 ? " moneda" : " monedas") + " × " + formatBs(COIN_VALUE, true) + " = +" + formatBs(coinsToMoney(ev.coins), true) + " · Caja: " + formatBs(state.money) + "</div>" : ""}
           </div>
           <button class="btn btn-primary btn-block" id="btn-event-continue">Continuar</button>
         </div>
@@ -1124,6 +1219,15 @@ function renderTravelEvent() {
 }
 
 function arriveAfterTravel(bumps) {
+  const coins = state.lastTripCoins || 0;
+  state.lastTripCoins = 0;
+  if (coins > 0) {
+    showToast(
+      "🪙 Resultado del viaje: +" + formatBs(coinsToMoney(coins), true),
+      coins + (coins === 1 ? " moneda" : " monedas") + " × " + formatBs(COIN_VALUE, true) + " · Caja: " + formatBs(state.money),
+      "good"
+    );
+  }
   announceNotes(refreshOrders(state));
   // Check if there is an accepted order at this destination
   const orderHere = state.orders.find(
@@ -1350,7 +1454,7 @@ function completeDelivery(order, saleAmount, tipAmount, repDelta, feedbackMsg) {
   state.activeDeliveryId = null;
   state.deliveryArrivalMin = null;
   state.deliveryFor = null;
-  showToast("+" + formatBs(saleAmount + res.tipAmount), feedbackMsg + (res.onTime ? "" : " (fuera de ventana: sin propina)"), "good");
+  showToast("+" + formatBs(moneySum(saleAmount, res.tipAmount)), feedbackMsg + (res.onTime ? "" : " (fuera de ventana: sin propina)"), "good");
   state.screen = "hub";
   state.hubTab = "chats";
   persist();
@@ -1362,7 +1466,7 @@ function renderDaySummary() {
   const dayDef = getCurrentDayDef();
   const ds = state.dayStats;
   const fixed = ds.fixed || 0;
-  const net = ds.sales + ds.tips - ds.fares - ds.restock - fixed;
+  const net = moneySum(ds.sales, ds.tips, -ds.fares, -ds.restock, -fixed);
   const isLastDay = state.dayIndex >= DAYS.length - 1;
   const nw = netWorth(state);
   const verdict = evaluateEndOfDay(state);
@@ -1382,6 +1486,7 @@ function renderDaySummary() {
     '<div class="sum-row"><span>🏠 Alquiler del cuarto + comida</span><span style="color:#fca5a5;">−' + formatBs(fixed) + '</span></div>' +
     '<div class="sum-row total"><span>Balance del día</span><span>' + (net >= 0 ? "+" : "−") + formatBs(Math.abs(net)) + '</span></div></div>' +
     (cancelled.length ? '<div class="story-note">🚫 Al cierre quedaron sin entregar: ' + cancelled.map((o) => o.client).join(", ") + ' (−0,4★ cada uno).</div>' : "") +
+    (state.parcel ? '<div class="story-note">📦 Tu encomienda sigue guardada: ' + parcelContents(parcelItems(state)) + ". Puedes recogerla en Correos. Su valor cuenta en tu patrimonio.</div>" : "") +
     '<div class="card" style="font-size:13px;color:#cbd5e1;line-height:1.5;">' +
     (debt ? '📕 <strong style="color:#fca5a5;">Le debes ' + formatBs(-state.money) + ' a Don Gonza.</strong> Se descuenta de tus próximas ventas.<br>' : '💰 Caja: <strong style="color:#86efac;">' + formatBs(state.money) + '</strong><br>') +
     '📊 Patrimonio (caja + mercadería): <strong>' + formatBs(nw) + '</strong> · Meta del capítulo: <strong>' + formatBs(RULES.target) + '</strong><br>' +
@@ -1495,13 +1600,13 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.0 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.1 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 
             <div class="card summary-table">
               <div class="sum-row"><span>Entregas totales</span><span>${ts.deliveries}</span></div>
-              <div class="sum-row"><span>Ventas + Propinas</span><span style="color:#86efac;">${formatBs(ts.sales + ts.tips)}</span></div>
+              <div class="sum-row"><span>Ventas + Propinas</span><span style="color:#86efac;">${formatBs(moneySum(ts.sales, ts.tips))}</span></div>
               <div class="sum-row"><span>Pasajes gastados</span><span style="color:#fca5a5;">-${formatBs(ts.fares)}</span></div>
               <div class="sum-row"><span>Reputación final</span><span style="color:#fde68a;">★ ${state.reputation.toFixed(1)} / 5.0</span></div>
               <div class="sum-row total"><span>Billetera final</span><span>${formatBs(state.money)}</span></div>
