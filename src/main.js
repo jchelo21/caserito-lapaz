@@ -182,7 +182,7 @@ function renderTitle() {
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">VERSIÓN 0.2.1 · RETO REAL · CAPÍTULO 1</span>
+        <span class="title-badge">VERSIÓN 0.2.2 · RETO REAL · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -1617,7 +1617,7 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.1 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.2 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 
