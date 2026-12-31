@@ -105,7 +105,7 @@ export const MAP_NODES = {
   },
 };
 
-export function getRouteOptions(fromId, toId, bloqueoActive) {
+export function getRouteOptions(fromId, toId, bloqueoActive, weather = "soleado") {
   if (fromId === toId) return [];
   const from = MAP_NODES[fromId];
   const to = MAP_NODES[toId];
@@ -121,7 +121,7 @@ export function getRouteOptions(fromId, toId, bloqueoActive) {
   if (from.hasTeleferico && to.hasTeleferico) {
     const lines = isLong ? 2 : 1;
     const cost = lines * 3;
-    const mins = lines === 2 ? 25 : 15;
+    const mins = lines === 2 ? 35 : 22;
     opts.push({
       mode: "teleferico",
       label: "Mi Teleférico",
@@ -130,7 +130,8 @@ export function getRouteOptions(fromId, toId, bloqueoActive) {
       mins,
       available: true,
       lineColor: to.lineColor || "#ef4444",
-      subtitle: lines === 2 ? "2 líneas con transbordo · Inmune a bloqueos" : "1 línea directa · Rápido y panorámico",
+      subtitle: lines === 2 ? "25 min en cabina + 10 min de transbordo" : "17 min en cabina + 5 min de espera en estación",
+      risk: "Riesgo raro: corte de energía (4%)",
     });
   } else {
     opts.push({
@@ -165,12 +166,16 @@ export function getRouteOptions(fromId, toId, bloqueoActive) {
       mins: isLong ? 40 : 25,
       available: true,
       subtitle: isLong ? "Llega hasta Zona Sur · Tráfico moderado" : "Barato y llega a todos los puntos",
+      risk: "Riesgo: trancadera (25%)",
     });
   }
 
   // 3. Caminar
-  const walkMins = isLong ? 75 : isShort ? 25 : 35;
+  const baseWalk = isLong ? 75 : isShort ? 25 : 35;
+  const walkMins = Math.round(baseWalk * (weather === "granizada" ? 2 : weather === "lluvia" ? 1.4 : 1));
   opts.push({
+    baseMins: baseWalk,
+    risk: weather === "granizada" ? "Clima: granizada · si llegas tarde, −0,2★" : weather === "lluvia" ? "Clima: lluvia · caminas más despacio" : "Sin riesgo de tráfico · depende del clima",
     mode: "caminar",
     label: "Caminar",
     emoji: "🥾",
@@ -211,9 +216,9 @@ export const DAYS = [
         productId: "ufo",
         qty: 1,
         location: "camacho",
-        deadlineMin: 13 * 60, // 13:00
+        deadlineMin: 13 * 60 + 30, // 13:00
         price: 60,
-        chatMsg: "¡Buen día joven! Quiero un Balón UFO LED para mi nieto. Nos vemos en el Mercado Camacho antes de la 1, ¿rebajita pues?",
+        chatMsg: "¡Buen día joven! Quiero un Balón UFO LED para mi nieto. Nos vemos en el Mercado Camacho antes de las 13:30, ¿rebajita pues?",
       },
       {
         id: "d1_kevin",
@@ -224,7 +229,7 @@ export const DAYS = [
         productId: "cubo",
         qty: 1,
         location: "correos",
-        deadlineMin: 15 * 60 + 30, // 15:30
+        deadlineMin: 16 * 60, // 15:30
         price: 25,
         chatMsg: "¿Sigue disponible el Cubo Mineral? 👀 (si no respondes rápido desaparece)",
         needsQuickConfirm: true,
@@ -238,9 +243,9 @@ export const DAYS = [
         productId: "espada",
         qty: 1,
         location: "estacion_central",
-        deadlineMin: 18 * 60, // 18:00
+        deadlineMin: 18 * 60 + 30, // 18:00
         price: 40,
-        chatMsg: "Hola casero, apartame la Espada Minecraft para Estación Central antes de las 6. Solo tengo billete de 200, por si acaso.",
+        chatMsg: "Hola casero, apartame la Espada Minecraft para Estación Central antes de las 18:30. Solo tengo billete de 200, por si acaso.",
       },
     ],
   },
@@ -268,9 +273,9 @@ export const DAYS = [
         productId: "ufo",
         qty: 1,
         location: "san_miguel",
-        deadlineMin: 13 * 60 + 30, // 13:30
+        deadlineMin: 14 * 60, // 13:30
         price: 60,
-        chatMsg: "¡Hola! Necesito un Balón UFO LED en San Miguel antes de la 1:30. Con el teleférico verde llegas volando.",
+        chatMsg: "¡Hola! Necesito un Balón UFO LED en San Miguel antes de las 14:00. Con el teleférico verde llegas volando.",
       },
       {
         id: "d2_lucho",
@@ -282,9 +287,9 @@ export const DAYS = [
         qty: 1,
         location: "camacho",
         newLocation: "correos",
-        deadlineMin: 16 * 60 + 30, // 16:30
+        deadlineMin: 17 * 60, // 16:30
         price: 100,
-        chatMsg: "Casero, quiero la Máscara LED, paga bien. Te espero en Mercado Camacho antes de las 4:30.",
+        chatMsg: "Casero, quiero la Máscara LED, paga bien. Te espero en Mercado Camacho antes de las 17:00.",
         changeMsg: "¡Uy casero! Me moví por el bloqueo: mejor nos vemos en Correos 😊, ¿sí?",
       },
       {
@@ -296,9 +301,9 @@ export const DAYS = [
         productId: "ufo",
         qty: 1,
         location: "estacion_central",
-        deadlineMin: 18 * 60 + 30, // 18:30
+        deadlineMin: 19 * 60, // 18:30
         price: 60,
-        chatMsg: "Holaa, quiero un Balón UFO LED en Estación Central antes de las 6:30. Te prometo que llego puntual...",
+        chatMsg: "Holaa, quiero un Balón UFO LED en Estación Central antes de las 19:00. Te prometo que llego puntual...",
       },
     ],
   },
@@ -313,7 +318,7 @@ export const DAYS = [
       speakerEmoji: "📦",
       headline: "«¡Volvieron los minibuses y hay demanda!»",
       text: "Se despejó el centro y los pedidos siguen entrando. Si te quedaste sin stock, pasa por la pestaña Mochila para comprarle a Don Gonza antes de aceptar los pedidos finales.",
-      note: "Último día del Capítulo 1. Completa tus entregas para cerrar con broche de oro.",
+      note: "¡Atención al cielo! Hoy hay granizada desde las 09:00: caminar tomará el doble de tiempo.",
     },
     orders: [
       {
@@ -325,9 +330,9 @@ export const DAYS = [
         productId: "ufo",
         qty: 1,
         location: "san_miguel",
-        deadlineMin: 14 * 60, // 14:00
+        deadlineMin: 15 * 60, // 14:00
         price: 60,
-        chatMsg: "¡Buenas! Me recomendaron tus Balones UFO LED. ¿Me traes uno a San Miguel antes de las 2?",
+        chatMsg: "¡Buenas! Me recomendaron tus Balones UFO LED. ¿Me traes uno a San Miguel antes de las 15:00?",
       },
       {
         id: "d3_patricia",
@@ -338,9 +343,9 @@ export const DAYS = [
         productId: "espada",
         qty: 1,
         location: "correos",
-        deadlineMin: 17 * 60 + 30, // 17:30
+        deadlineMin: 18 * 60, // 17:30
         price: 40,
-        chatMsg: "Joven, una Espada Minecraft para entregar en Correos antes de las 5:30. Pago con billete de 200.",
+        chatMsg: "Joven, una Espada Minecraft para entregar en Correos antes de las 18:00. Pago con billete de 200.",
       },
     ],
   },
@@ -371,6 +376,21 @@ export const ACHIEVEMENTS = {
     id: "combo",
     title: "Combo paceño",
     desc: "Combinaste teleférico y caminata para esquivar el bloqueo.",
+  },
+  trancadera: {
+    id: "trancadera",
+    title: "Paciencia de trancadera",
+    desc: "Sobreviviste a 2 trancaderas en minibús.",
+  },
+  corte: {
+    id: "corte",
+    title: "Colgado en el aire",
+    desc: "Te quedaste en el teleférico durante un corte de energía.",
+  },
+  granizada: {
+    id: "granizada",
+    title: "Ni la granizada me para",
+    desc: "Entregaste un pedido llegando a pie durante una granizada.",
   },
   gonza: {
     id: "gonza",

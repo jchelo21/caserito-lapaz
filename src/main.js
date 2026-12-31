@@ -19,6 +19,7 @@ import {
   adjustReputation,
 } from "./state.js";
 import { SceneManager } from "./scene3d.js";
+import { weatherInfo, walkingTime, rollTripEvent, TRIP_EVENTS } from "./events.js";
 import { sfx } from "./audio.js";
 
 const canvas = document.getElementById("game-canvas");
@@ -138,6 +139,9 @@ function render() {
     case "hub":
       renderHub();
       break;
+    case "travelEvent":
+      renderTravelEvent();
+      break;
     case "travel":
       renderTravelHud();
       break;
@@ -161,7 +165,7 @@ function renderTitle() {
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">PROTOTIPO 0.1 · CAPÍTULO 1</span>
+        <span class="title-badge">PROTOTIPO 0.1.1 · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -189,6 +193,10 @@ function renderTitle() {
     btnCont.addEventListener("click", () => {
       sfx.click();
       state = loadState();
+      if (state.screen === "travel" && state.pendingTravel) {
+        launchTravel();
+        return;
+      }
       if (state.screen === "hub" && state.hubTab === "map") {
         sceneMgr.enterMap(getCurrentDayDef().bloqueo);
       }
@@ -282,6 +290,7 @@ function renderStory() {
             </div>
             <p class="story-text">${st.text}</p>
             ${st.note ? `<div class="story-note" style="margin-top:12px;">💡 ${st.note}</div>` : ""}
+            <div class="sheet-weather" style="margin-top:8px;">${weatherSummary()}</div>
           </div>
           <button class="btn btn-primary btn-block" id="btn-story-go">
             📱 Abrir pedidos del Día ${dayDef.day}
@@ -313,7 +322,7 @@ function renderHub() {
   const activeCount = pendingIncoming + acceptedOrders.length;
 
   const hudHtml = `
-    <div class="hud-top">
+    <div class="hud-top hud-with-weather">
       <div class="hud-pills">
         <span class="pill">📅 Día ${dayDef.day}/3</span>
         <span class="pill pill-clock">🕒 ${formatClock(state.clockMin)}</span>
@@ -322,6 +331,7 @@ function renderHub() {
         ${dayDef.bloqueo ? `<span class="pill pill-alert">🚧 Bloqueo</span>` : ""}
       </div>
       <button class="icon-btn" id="btn-mute" title="Sonido">${sfx.muted ? "🔇" : "🔊"}</button>
+      <div class="hud-weather-line" id="hud-weather">${weatherSummary()}</div>
     </div>
   `;
 
@@ -487,7 +497,7 @@ function wireChatsEvents() {
       if (act === "confirm-fast") {
         sfx.chat();
         order.confirmedFast = true;
-        order.chatMsg = "¡Genial! Sí lo quiero, nos vemos en Correos antes de las 15:30 🙌";
+        order.chatMsg = "¡Genial! Sí lo quiero, nos vemos en Correos antes de las 16:00 🙌";
         unlockAchievement(state, "fantasma", (t, b, tone) => {
           sfx.achieve();
           showToast(t, b, tone);
@@ -563,7 +573,7 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
     `;
   } else if (state.selectedMapNode && state.selectedMapNode !== state.location) {
     const dest = MAP_NODES[state.selectedMapNode];
-    const opts = getRouteOptions(state.location, state.selectedMapNode, dayDef.bloqueo);
+    const opts = getCurrentRoutes(state.selectedMapNode);
     const optHtml = opts
       .map((opt) => {
         const canAfford = state.money >= opt.cost;
@@ -574,6 +584,7 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
             <div class="t-opt-left">
               <div class="t-opt-name">${opt.emoji} ${opt.label}</div>
               <div class="t-opt-sub">${!canAfford && opt.available ? "No te alcanza el pasaje" : opt.subtitle}</div>
+              ${opt.risk && opt.available ? `<div class="t-risk ${opt.mode === "caminar" && weatherInfo(state).id === "granizada" ? "hail" : ""}">⚠️ ${opt.risk}</div>` : ""}
             </div>
             <div class="t-opt-right">
               <div>${priceLabel}</div>
@@ -590,6 +601,7 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
           <span>Ir a ${dest.name}</span>
           <button class="btn btn-ghost btn-sm" id="btn-close-sheet">✕</button>
         </div>
+        <div class="sheet-weather" id="sheet-weather">${weatherSummary()}</div>
         <div class="transport-opts">${optHtml}</div>
       </div>
     `;
@@ -602,8 +614,8 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
   }
 
   return `
-    <div class="map-banner">
-      <span>🏔️ La Paz 3D · ${acceptedOrders.length > 0 ? `${acceptedOrders.length} entrega(s) pendiente(s)` : "Acepta pedidos en Chats"}</span>
+    <div class="map-banner" id="map-weather">
+      <span>${weatherSummary()}<br>🏔️ La Paz 3D · ${acceptedOrders.length > 0 ? `${acceptedOrders.length} entrega(s) pendiente(s)` : "Acepta pedidos en Chats"}</span>
     </div>
     ${bottomPanel}
   `;
@@ -748,13 +760,52 @@ function wireBagEvents() {
 // TRAVEL MINIGAME
 // ==========================================
 
+function weatherSummary() {
+  const w = weatherInfo(state);
+  const base = `${w.emoji} ${w.desc}`;
+  return w.forecast ? `${base} · <strong>${w.forecast}</strong>` : base;
+}
+
+function getCurrentRoutes(destId) {
+  const w = weatherInfo(state);
+  const opts = getRouteOptions(state.location, destId, getCurrentDayDef().bloqueo, w.id);
+  for (const opt of opts) {
+    if (opt.mode === "caminar") {
+      const walk = walkingTime(state, opt.baseMins);
+      opt.mins = walk.mins;
+      opt.hail = walk.hail && opt.available;
+      if (opt.hail && w.id !== "granizada") opt.risk = "Clima: comienza la granizada en el camino";
+    }
+  }
+  return opts;
+}
+
+function gameAchievement(id) {
+  unlockAchievement(state, id, (t, b, tone) => {
+    sfx.achieve();
+    showToast(t, b, tone);
+  });
+}
+
 function startTravel(destId, mode, cost, mins, lineColor) {
-  state.money -= cost;
-  state.dayStats.fares += cost;
-  state.totalStats.fares += cost;
-  state.pendingTravel = { destId, mode, cost, mins, lineColor };
+  if (state.screen !== "hub") return;
+  const route = getCurrentRoutes(destId).find((o) => o.mode === mode);
+  if (!route || !route.available || state.money < route.cost) return;
+  state.money -= route.cost;
+  state.dayStats.fares += route.cost;
+  state.totalStats.fares += route.cost;
+  const event = rollTripEvent(state, mode);
+  state.pendingTravel = {
+    destId, mode, cost: route.cost, mins: route.mins, lineColor,
+    event: event || (route.hail ? { type: "granizada", extraMins: 0, baseMins: route.baseMins } : null),
+  };
   state.screen = "travel";
   persist();
+  launchTravel();
+}
+
+function launchTravel() {
+  const { mode, lineColor } = state.pendingTravel;
 
   sceneMgr.onMinigameEvent = (evt) => {
     if (evt === "coin") {
@@ -768,7 +819,7 @@ function startTravel(destId, mode, cost, mins, lineColor) {
         mode === "teleferico"
           ? "¡Chispa! Te sacudió el viento (+3 min)"
           : mode === "minibus"
-            ? "¡Baja pues chofer! Trancadera (+3 min)"
+            ? "¡Baja pues chofer! Casi chocamos (+3 min)"
             : "¡Cuidado con el puesto! (+3 min)";
       showToast("Pequeño retraso", msg, "warn");
     }
@@ -910,10 +961,23 @@ function finishTravel(coins, bumps) {
   state.pendingTravel = null;
   if (!tr) return;
 
-  const extraMins = bumps * 3;
-  state.clockMin += tr.mins + extraMins;
+  const beforeWeather = weatherInfo(state).id;
+  const extraMins = Math.min(bumps * 3, 15);
+  const event = tr.event || null;
+  state.clockMin += tr.mins + extraMins + (event ? event.extraMins : 0);
+  state.tripCount = (state.tripCount || 0) + 1;
   state.location = tr.destId;
   state.selectedMapNode = null;
+  state.lastTripHailWalk = tr.mode === "caminar" && event?.type === "granizada";
+
+  if (event) {
+    state.eventCounts[event.type] = (state.eventCounts[event.type] || 0) + 1;
+    if (event.type === "trancadera" && state.eventCounts.trancadera >= 2) gameAchievement("trancadera");
+    if (event.type === "corte") gameAchievement("corte");
+  }
+  if (beforeWeather !== "granizada" && weatherInfo(state).id === "granizada" && event?.type !== "granizada") {
+    showToast("🌨️ ¡Empezó la granizada!", "Caminar ahora toma el doble de tiempo.", "warn");
+  }
 
   if (coins > 0) {
     state.money += coins;
@@ -934,6 +998,66 @@ function finishTravel(coins, bumps) {
   }
   state.lastTransport = tr.mode;
 
+  if (event) {
+    state.travelEvent = { ...event, bumps, mins: tr.mins, destId: tr.destId };
+    state.screen = "travelEvent";
+    sceneMgr.mode = "idle";
+    persist();
+    render();
+    return;
+  }
+  arriveAfterTravel(bumps);
+}
+
+function renderTravelEvent() {
+  const ev = state.travelEvent;
+  if (!ev) {
+    state.screen = "hub";
+    render();
+    return;
+  }
+  const def = TRIP_EVENTS[ev.type];
+  const ch = CHARACTERS[state.character];
+  const dest = MAP_NODES[ev.destId];
+  const art = `assets/story/${ev.type}-${ch.id}.jpg`;
+  const detail = ev.type === "granizada"
+    ? `Caminata a ${dest.short}: ${ev.mins} min (con sol, ${ev.baseMins} min). La mercadería sigue a salvo.`
+    : `Demora adicional: +${ev.extraMins} min. Llegaste a ${dest.short} a las ${formatClock(state.clockMin)}.`;
+
+  uiRoot.innerHTML = `
+    <div class="screen" id="travel-event" data-event="${ev.type}">
+      <div class="story-wrap">
+        <div class="story-art event-art">
+          <span class="story-tag alert">${def.tag}</span>
+          <img class="event-bg" src="${art}" alt="" aria-hidden="true">
+          <img class="event-main" src="${art}" alt="${def.title} — ${ch.name}">
+        </div>
+        <div class="story-box">
+          <div>
+            <div class="speaker-row">
+              <img class="speaker-avatar" src="${ch.portrait}" alt="${ch.name}">
+              <div>
+                <div style="font-size:12px;color:#94a3b8;font-weight:700;">${ch.name}</div>
+                <h2 class="story-title">${def.title}</h2>
+              </div>
+            </div>
+            <p class="story-text" style="font-size:18px;">«${def[ch.id]}»</p>
+            <div class="story-note" style="margin-top:14px;">🕒 ${detail}</div>
+          </div>
+          <button class="btn btn-primary btn-block" id="btn-event-continue">Continuar</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById("btn-event-continue").addEventListener("click", () => {
+    if (state.screen !== "travelEvent") return;
+    sfx.click();
+    state.travelEvent = null;
+    arriveAfterTravel(ev.bumps || 0);
+  });
+}
+
+function arriveAfterTravel(bumps) {
   // Check if there is an accepted order at this destination
   const orderHere = state.orders.find(
     (o) => o.status === "accepted" && o.location === state.location
@@ -957,6 +1081,7 @@ function finishTravel(coins, bumps) {
 
 function startDelivery(orderId, travelBumps = 0) {
   state.activeDeliveryId = orderId;
+  state.deliveryArrivalMin = state.clockMin;
   state.lastTravelBumps = travelBumps;
   state.screen = "delivery";
   persist();
@@ -1105,6 +1230,9 @@ function renderDelivery() {
             <div class="chat-bubble" style="margin-top:12px;font-size:15px;">${clientQuote}</div>
           </div>
 
+          ${state.lastTripHailWalk && (state.deliveryArrivalMin ?? state.clockMin) > order.deadlineMin
+            ? `<div class="story-note">🌨️ Llegaste tarde con granizada: sin propina y −0,2★. Igual puedes completar la venta.</div>`
+            : ""}
           <div class="card" style="display:flex;align-items:center;gap:12px;">
             <img class="speaker-avatar" src="${ch.portrait}" alt="${ch.name}">
             <div style="font-size:13px;color:#cbd5e1;">
@@ -1130,6 +1258,13 @@ function renderDelivery() {
 
 function completeDelivery(order, saleAmount, tipAmount, repDelta, feedbackMsg) {
   sfx.cash();
+  const arrived = state.deliveryArrivalMin ?? state.clockMin;
+  if (state.lastTripHailWalk && arrived > order.deadlineMin) {
+    tipAmount = 0;
+    repDelta = Math.min(repDelta, 0) - 0.2;
+    feedbackMsg += " Llegaste tarde durante la granizada: sin propina y −0,2★.";
+  }
+  if (state.lastTripHailWalk) gameAchievement("granizada");
   order.status = "delivered";
   state.inventory[order.productId] = Math.max(0, (state.inventory[order.productId] || 0) - order.qty);
   state.money += saleAmount + tipAmount;
@@ -1242,7 +1377,7 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste el prototipo 0.1 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste el prototipo 0.1.1 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 

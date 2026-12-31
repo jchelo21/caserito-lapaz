@@ -1,10 +1,15 @@
 import { DAYS, ACHIEVEMENTS } from "./data.js";
+import { newSeed } from "./events.js";
 
 const STORAGE_KEY = "caserito_lapaz_v01";
 
 export function createInitialState(characterId = "vale") {
   return {
     version: 1,
+    seed: newSeed(),
+    tripCount: 0,
+    eventCounts: { trancadera: 0, corte: 0, granizada: 0 },
+    travelEvent: null,
     character: characterId,
     screen: "story", // title | select | story | hub | travel | delivery | daySummary | chapterEnd
     hubTab: "chats", // chats | map | bag
@@ -62,8 +67,8 @@ export function cloneDayOrders(dayIndex) {
 
 export function saveState(state) {
   try {
-    const safe = { ...state, pendingTravel: null };
-    if (safe.screen === "travel") safe.screen = "hub";
+    const safe = { ...state };
+    if (safe.screen === "travel" && !safe.pendingTravel) safe.screen = "hub";
     localStorage.setItem(STORAGE_KEY, JSON.stringify(safe));
   } catch {
     // ignore storage quota errors
@@ -76,6 +81,20 @@ export function loadState() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || parsed.version !== 1 || !parsed.character) return null;
+    // Migra partidas de 0.1 sin perder el progreso.
+    if (!Number.isInteger(parsed.seed)) parsed.seed = newSeed();
+    if (!Number.isInteger(parsed.tripCount)) parsed.tripCount = 0;
+    parsed.eventCounts = { trancadera: 0, corte: 0, granizada: 0, ...(parsed.eventCounts || {}) };
+    for (const o of parsed.orders || []) {
+      const def = DAYS[parsed.dayIndex]?.orders.find((d) => d.id === o.id);
+      if (def && o.status !== "delivered" && o.deadlineMin < def.deadlineMin) {
+        o.deadlineMin = def.deadlineMin;
+        o.chatMsg = o.needsQuickConfirm && o.confirmedFast
+          ? "¡Genial! Sí lo quiero, nos vemos en Correos antes de las 16:00 🙌"
+          : def.chatMsg;
+      }
+    }
+    saveState(parsed);
     return parsed;
   } catch {
     return null;
