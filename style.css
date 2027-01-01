@@ -151,6 +151,9 @@ html, body {
   background: transparent;
   pointer-events: none;
 }
+#ui-root > .screen.screen-transparent {
+  pointer-events: none;
+}
 .screen-transparent > * {
   pointer-events: auto;
 }
@@ -1003,3 +1006,26 @@ html, body {
 .completed-result { flex: none; font-weight: 700; white-space: nowrap; }
 .completed-order.success .completed-result { color: #86efac; }
 .completed-order.failed .completed-result { color: #fca5a5; }
+
+#ui-root > .screen.screen-transparent > .hub-body.map-mode {
+  pointer-events: none;
+}
+#game-canvas {
+  touch-action: manipulation;
+}
+.map-pin {
+  touch-action: manipulation;
+  min-height: 32px;
+}
+.map-pin.highlighted, .map-pin:focus-visible {
+  border-color: #fde047;
+  background: rgba(51, 65, 85, 0.98);
+  box-shadow: 0 0 0 3px rgba(253, 224, 71, 0.7), 0 6px 16px rgba(0, 0, 0, 0.5);
+  z-index: 2;
+  outline: none;
+}
+@media (hover: hover) {
+  .map-pin:hover, .map-pin.highlighted {
+    transform: translate(-50%, -100%) scale(1.08);
+  }
+}

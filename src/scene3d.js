@@ -153,6 +153,7 @@ export class SceneManager {
   }
 
   clearWorld() {
+    this.mapMarkers = {};
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
@@ -248,6 +249,10 @@ export class SceneManager {
       beacon.position.set(node.pos[0], node.pos[1] + 0.55, node.pos[2]);
       this.worldGroup.add(beacon);
       this.mapBeacons[id] = beacon;
+      ped.userData.mapNodeId = id;
+      beacon.userData.mapNodeId = id;
+      if (!this.mapMarkers) this.mapMarkers = {};
+      this.mapMarkers[id] = [beacon, ped];
     }
 
     // Bloqueo visual barrier on Mariscal Santa Cruz if active
@@ -272,6 +277,71 @@ export class SceneManager {
 
     this.camera.position.set(0.2, 10.6, 12.2);
     this.camera.lookAt(0.1, 0.0, -0.4);
+  }
+
+  projectMapPoint(x, y, z) {
+    const rect = this.canvas.getBoundingClientRect();
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
+    return { x: rect.left + (v.x * 0.5 + 0.5) * rect.width, y: rect.top + (-v.y * 0.5 + 0.5) * rect.height, visible: v.z >= -1 && v.z <= 1 };
+  }
+
+  pickMapNode(clientX, clientY, touch = false) {
+    if (this.mode !== 'map') return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    this.camera.updateMatrixWorld();
+    this.worldGroup.updateMatrixWorld(true);
+    if (!this.mapRaycaster) this.mapRaycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    );
+    this.mapRaycaster.setFromCamera(pointer, this.camera);
+    const markers = Object.values(this.mapMarkers || {}).flat();
+    const hits = this.mapRaycaster.intersectObjects(markers, true);
+    if (hits.length) return hits[0].object.userData.mapNodeId || null;
+
+    let best = null;
+    let bestDistance = touch ? 44 : 28;
+    for (const [id, node] of Object.entries(MAP_NODES)) {
+      for (const height of [-0.15, 0.2, 0.55]) {
+        const p = this.projectMapPoint(node.pos[0], node.pos[1] + height, node.pos[2]);
+        if (!p.visible) continue;
+        const d = Math.hypot(clientX - p.x, clientY - p.y);
+        if (d <= bestDistance) {
+          best = id;
+          bestDistance = d;
+        }
+      }
+    }
+    return best;
+  }
+
+  setMapHighlight(selectedId, hoveredId) {
+    for (const [id, markers] of Object.entries(this.mapMarkers || {})) {
+      const active = id === hoveredId;
+      const selected = id === selectedId;
+      for (const mesh of markers) {
+        if (!mesh.userData.originalEmissive) mesh.userData.originalEmissive = mesh.material.emissive.getHex();
+        mesh.material.emissive.setHex(active ? 0xc08412 : selected ? 0x8a5a08 : mesh.userData.originalEmissive);
+      }
+      const beacon = this.mapBeacons[id];
+      if (beacon) beacon.scale.setScalar(active ? 1.65 : selected ? 1.4 : 1);
+    }
+  }
+
+  pickMapNodeExact(clientX, clientY) {
+    if (this.mode !== 'map') return null;
+    const rect = this.canvas.getBoundingClientRect();
+    this.camera.updateMatrixWorld();
+    this.worldGroup.updateMatrixWorld(true);
+    if (!this.mapRaycaster) this.mapRaycaster = new THREE.Raycaster();
+    this.mapRaycaster.setFromCamera(new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1
+    ), this.camera);
+    const hits = this.mapRaycaster.intersectObjects(Object.values(this.mapMarkers || {}).flat(), true);
+    return hits.length ? hits[0].object.userData.mapNodeId || null : null;
   }
 
   getMapPinPositions() {

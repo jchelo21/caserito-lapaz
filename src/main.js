@@ -52,6 +52,17 @@ let completedOrdersDay = null;
 window.__caserito = {
   getState: () => state,
   getSceneMode: () => sceneMgr.mode,
+  getMapDebug: () => {
+    const out = {};
+    for (const [id, markers] of Object.entries(sceneMgr.mapMarkers || {})) {
+      const v = markers[0].getWorldPosition(markers[0].position.clone());
+      out[id] = {
+        ...sceneMgr.projectMapPoint(v.x, v.y, v.z),
+        scale: markers[0].scale.x,
+      };
+    }
+    return out;
+  },
   skipMinigame: () => {
     if (sceneMgr.mg && !sceneMgr.mg.done) {
       sceneMgr.mg.elapsed = sceneMgr.mg.duration;
@@ -79,6 +90,154 @@ function persist() {
   if (state) saveState(state);
 }
 
+const mapInput = { down: null, hover: null, pressed: null };
+
+function isMapActive() {
+  return !!state && state.screen === "hub" && state.hubTab === "map" && sceneMgr.mode === "map";
+}
+
+function updateMapFeedback() {
+  const active = isMapActive();
+  const hover = active ? (mapInput.pressed || mapInput.hover) : null;
+  const selected = active ? state.selectedMapNode : null;
+  sceneMgr.setMapHighlight(selected, hover);
+  canvas.style.cursor = hover ? "pointer" : "";
+  for (const btn of pinsLayer.querySelectorAll(".map-pin")) {
+    btn.classList.toggle("highlighted", btn.dataset.nodeId === hover);
+  }
+}
+
+function pickMapAt(clientX, clientY, touch = false) {
+  if (!isMapActive()) return null;
+  const frame = canvas.getBoundingClientRect();
+  if (clientX < frame.left || clientX > frame.right || clientY < frame.top || clientY > frame.bottom) return null;
+  const labels = [...pinsLayer.querySelectorAll(".map-pin")];
+  for (const btn of labels) {
+    const r = btn.getBoundingClientRect();
+    if (r.width && clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+      return btn.dataset.nodeId;
+    }
+  }
+
+  const padX = touch ? 12 : 6;
+  const padY = touch ? 12 : 6;
+  let nearbyLabel = null;
+  let nearest = Infinity;
+  for (const btn of labels) {
+    const r = btn.getBoundingClientRect();
+    if (!r.width) continue;
+    const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+    const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+    if (dx <= padX && dy <= padY) {
+      const d = Math.hypot(clientX - (r.left + r.width / 2), clientY - (r.top + r.height / 2));
+      if (d < nearest) {
+        nearest = d;
+        nearbyLabel = btn.dataset.nodeId;
+      }
+    }
+  }
+  // Direct hits on a marker take precedence over the expanded area around a label.
+  const direct = sceneMgr.pickMapNode(clientX, clientY, false);
+  if (nearbyLabel && direct) {
+    const exact = sceneMgr.pickMapNodeExact(clientX, clientY);
+    return exact || nearbyLabel;
+  }
+  return nearbyLabel || sceneMgr.pickMapNode(clientX, clientY, touch);
+}
+
+function selectMapNode(id) {
+  if (!isMapActive() || !id || !MAP_NODES[id]) return;
+  sfx.click();
+  mapInput.down = null;
+  mapInput.pressed = null;
+  if (id === state.location) {
+    state.selectedMapNode = null;
+    toastLayer.replaceChildren();
+    showToast("📍 Ya estás aquí", (MAP_NODES[id].id === "casa" ? "Ya estás en tu casa." : "Ya estás en " + MAP_NODES[id].name + ".") + " Elige otro punto del mapa para viajar.");
+  } else {
+    state.selectedMapNode = id;
+  }
+  persist();
+  renderHub();
+  updateMapFeedback();
+}
+
+function isMapInputTarget(target) {
+  return isMapActive() && target instanceof Element &&
+    (target === canvas || !!target.closest("#map-pins-layer .map-pin"));
+}
+
+document.getElementById("app-frame").addEventListener("pointerdown", (e) => {
+  if (!isMapInputTarget(e.target) || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const touch = e.pointerType !== "mouse";
+  const id = pickMapAt(e.clientX, e.clientY, touch);
+  mapInput.down = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, id, touch };
+  mapInput.pressed = id;
+  updateMapFeedback();
+});
+
+document.getElementById("app-frame").addEventListener("pointermove", (e) => {
+  if (e.pointerType !== "mouse") {
+    if (mapInput.down && mapInput.down.pointerId === e.pointerId &&
+        Math.hypot(e.clientX - mapInput.down.x, e.clientY - mapInput.down.y) > 18) {
+      mapInput.down.id = null;
+      mapInput.down.cancelled = true;
+      mapInput.pressed = null;
+      updateMapFeedback();
+    }
+    return;
+  }
+  const hover = isMapInputTarget(e.target) ? pickMapAt(e.clientX, e.clientY, false) : null;
+  if (mapInput.hover !== hover) {
+    mapInput.hover = hover;
+    updateMapFeedback();
+  }
+});
+
+document.getElementById("app-frame").addEventListener("pointerleave", () => {
+  mapInput.hover = null;
+  updateMapFeedback();
+});
+
+// iOS Safari sends click events for non-button canvas elements when touch listeners exist.
+canvas.addEventListener("touchstart", () => {}, { passive: true });
+
+document.getElementById("app-frame").addEventListener("pointercancel", () => {
+  mapInput.down = null;
+  mapInput.pressed = null;
+  updateMapFeedback();
+});
+
+document.getElementById("app-frame").addEventListener("click", (e) => {
+  if (!isMapInputTarget(e.target)) return;
+  // Keyboard activation of an accessible map label.
+  if (e.detail === 0) {
+    const label = e.target.closest("#map-pins-layer .map-pin");
+    if (label) selectMapNode(label.dataset.nodeId);
+    return;
+  }
+  const down = mapInput.down;
+  mapInput.down = null;
+  mapInput.pressed = null;
+  if (down) {
+    if (down.cancelled || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 18) {
+      updateMapFeedback();
+      return;
+    }
+    // Use the node under the initial press, since the camera moves slightly.
+    const id = down.id || pickMapAt(e.clientX, e.clientY, down.touch);
+    if (!down.touch) mapInput.hover = id;
+    else mapInput.hover = null;
+    if (id) selectMapNode(id);
+    else updateMapFeedback();
+    return;
+  }
+  const id = pickMapAt(e.clientX, e.clientY, false);
+  if (id) selectMapNode(id);
+});
+
+
+
 function stopPinSync() {
   if (pinLoopId) {
     cancelAnimationFrame(pinLoopId);
@@ -94,11 +253,8 @@ function startPinSync() {
     const btn = document.createElement("button");
     btn.className = "map-pin";
     btn.dataset.nodeId = id;
-    btn.addEventListener("click", () => {
-      sfx.click();
-      state.selectedMapNode = id === state.location ? null : id;
-      renderHub();
-    });
+    btn.type = "button";
+    btn.setAttribute("aria-label", id === state.location ? node.name + " (estás aquí)" : "Ir a " + node.name);
     pinsLayer.appendChild(btn);
     buttons[id] = btn;
   }
@@ -115,18 +271,28 @@ function startPinSync() {
     for (const [id, btn] of Object.entries(buttons)) {
       const p = coords[id];
       if (!p) continue;
-      btn.style.left = `${p.x}px`;
-      btn.style.top = `${p.y}px`;
       const isHere = state.location === id;
       const isTarget = acceptedLocs.has(id);
       const isSel = state.selectedMapNode === id;
-      btn.className =
+      const badge = isHere ? "📍 " : isTarget ? "📦 " : "";
+      const label = badge + MAP_NODES[id].short;
+      if (btn.textContent !== label) btn.textContent = label;
+      const half = btn.offsetWidth / 2;
+      const layerWidth = pinsLayer.clientWidth;
+      const x = half && layerWidth > 2 * half + 8
+        ? Math.max(half + 4, Math.min(layerWidth - half - 4, p.x))
+        : p.x;
+      btn.style.left = x + 'px';
+      btn.style.top = `${p.y}px`;
+      const highlighted = (mapInput.pressed || mapInput.hover) === id;
+      const cls =
         "map-pin" +
         (isHere ? " here" : isTarget ? " target" : "") +
-        (isSel ? " selected" : "");
-      const badge = isHere ? "📍 " : isTarget ? "📦 " : "";
-      btn.textContent = `${badge}${MAP_NODES[id].short}`;
+        (isSel ? " selected" : "") +
+        (highlighted ? " highlighted" : "");
+      if (btn.className !== cls) btn.className = cls;
     }
+    sceneMgr.setMapHighlight(state.selectedMapNode, mapInput.pressed || mapInput.hover);
     pinLoopId = requestAnimationFrame(updatePins);
   }
   pinLoopId = requestAnimationFrame(updatePins);
@@ -186,7 +352,7 @@ function renderTitle() {
   uiRoot.innerHTML = `
     <div class="screen">
       <div class="title-hero">
-        <span class="title-badge">VERSIÓN 0.2.4 · RETO REAL · CAPÍTULO 1</span>
+        <span class="title-badge">VERSIÓN 0.2.5 · RETO REAL · CAPÍTULO 1</span>
         <img src="assets/story/intro-lapaz.jpg" alt="La Paz al amanecer con el Illimani y el teleférico rojo">
       </div>
       <div class="title-body">
@@ -694,7 +860,7 @@ function renderMapOverlayBody(dayDef, acceptedOrders) {
   const readyHere = acceptedOrders.find((o) => o.location === state.location);
 
   let bottomPanel = "";
-  if (readyHere) {
+  if (readyHere && !(state.selectedMapNode && state.selectedMapNode !== state.location)) {
     const prod = PRODUCTS[readyHere.productId];
     bottomPanel = `
       <div class="transport-sheet">
@@ -1009,6 +1175,10 @@ function gameAchievement(id) {
 
 function startTravel(destId, mode, cost, mins, lineColor) {
   if (state.screen !== "hub") return;
+  mapInput.down = null;
+  mapInput.hover = null;
+  mapInput.pressed = null;
+  canvas.style.cursor = "";
   const route = getCurrentRoutes(destId).find((o) => o.mode === mode);
   if (!route || !route.available || state.money < route.cost) return;
   state.money = moneySum(state.money, -route.cost);
@@ -1670,7 +1840,7 @@ function renderChapterEnd() {
             <div>
               <h1 class="story-title" style="font-size:22px;">«Ya somos emprendedores, falta nomás el local.»</h1>
               <p class="story-text" style="margin-top:6px;">
-                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.4 de <strong>Caserito: La Paz</strong>.
+                ¡Gran semana, <strong>${ch.name}</strong>! Completaste la versión 0.2.5 de <strong>Caserito: La Paz</strong>.
               </p>
             </div>
 
